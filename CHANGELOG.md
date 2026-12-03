@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   perforations are cut out, so the panel shows through them.
 - Player: with no video open, the faint colorless symbol shows the new icon.
 
+### Fixed
+
+- Dependencies: `pin-project-lite` updated from 0.2.17, which was yanked, to 0.2.19.
+
 ## [0.0.122] - 2026-11-26
 
 ### Changed
