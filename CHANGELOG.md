@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- New app icon in the flat family look: a red film strip with white scissors, in the menu, the task bar, the window
+  and the package (every hicolor size; up to 24 px a simplified drawing that stays clear when small).
+- Tray: the tray icon uses the simplified drawing, which reads better at the panel's size (about 22 px); the
+  perforations are cut out, so the panel shows through them.
+- Player: with no video open, the faint colorless symbol shows the new icon.
+
+### Fixed
+
+- Dependencies: `pin-project-lite` updated from 0.2.17, which was yanked, to 0.2.19.
+
 ## [0.0.122] - 2026-11-26
 
 ### Changed
