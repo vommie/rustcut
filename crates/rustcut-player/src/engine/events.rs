@@ -3,11 +3,13 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv};
 
 use super::commands::Command;
+use super::seek_gate::SeekClock;
 
 /// Why playback of a file ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +68,13 @@ pub enum PlayerEvent {
     FileLoaded,
     /// The video output was (re)configured (new size, format or rotation).
     VideoReconfigured,
+    /// A seek RustCut sent to `seconds` is done: its picture is shown `latency` after it was sent (comes right before
+    /// its [`PlayerEvent::PlaybackRestarted`]). `exact` = to the exact frame, else to a keyframe.
+    SeekSettled {
+        seconds: f64,
+        exact: bool,
+        latency: Duration,
+    },
     /// Playback (re)started after loading or seeking.
     PlaybackRestarted,
     /// An observed property changed.
@@ -113,7 +122,13 @@ pub(super) fn observe(client: &Mpv) {
 
 /// Runs until mpv shuts down. The file's duration also goes to the command thread (the end mute needs it). `surface` says
 /// whether a render context exists (see [`failed_end`]).
-pub(super) fn run(client: &Mpv, on_event: &dyn Fn(PlayerEvent), commands: &Sender<Command>, surface: &AtomicBool) {
+pub(super) fn run(
+    client: &Mpv,
+    on_event: &dyn Fn(PlayerEvent),
+    commands: &Sender<Command>,
+    surface: &AtomicBool,
+    clock: &SeekClock,
+) {
     tracing::debug!("[Player] Event thread started");
     // mpv's first error message since the current file started: the detail of a failure (the first one names the cause,
     // later ones repeat it in general words).
@@ -156,7 +171,18 @@ pub(super) fn run(client: &Mpv, on_event: &dyn Fn(PlayerEvent), commands: &Sende
             }
             Some(Ok(Event::FileLoaded)) => PlayerEvent::FileLoaded,
             Some(Ok(Event::VideoReconfig)) => PlayerEvent::VideoReconfigured,
-            Some(Ok(Event::PlaybackRestart)) => PlayerEvent::PlaybackRestarted,
+            Some(Ok(Event::PlaybackRestart)) => {
+                if let Some(settled) = clock.take(Instant::now()) {
+                    tracing::trace!(exact = settled.exact, latency = ?settled.latency, "[Player] Seek done");
+                    commands.send(Command::SeekSettled).ok();
+                    on_event(PlayerEvent::SeekSettled {
+                        seconds: settled.seconds,
+                        exact: settled.exact,
+                        latency: settled.latency,
+                    });
+                }
+                PlayerEvent::PlaybackRestarted
+            }
             Some(Ok(Event::EndFile(reason))) => PlayerEvent::Ended(EndReason::from_raw(reason)),
             // No resync: mpv keeps the observed properties as state and reports their latest values anyway, and `on_event`
             // never blocks, so this queue only fills if something is badly wrong. That is worth a line in the log.

@@ -1,6 +1,7 @@
 //! Player, Editor & Sections and Export & Naming (the template; the target folders have their own editor).
 
 use rustcut_core::naming::{NameContext, render_stem};
+use rustcut_core::scrub::ScrubSensitivity;
 use rustcut_core::settings::{AutoSection, Normalization, OnJobLoad, Settings};
 
 use super::Card;
@@ -210,6 +211,10 @@ fn pointer_hides(s: &Settings) -> bool {
     s.player.hide_pointer
 }
 
+fn fast_scrub_on(s: &Settings) -> bool {
+    s.editor.fast_scrub
+}
+
 pub static EDITOR: &[Card] = &[
     Card {
         title: "Seeking",
@@ -233,6 +238,43 @@ pub static EDITOR: &[Card] = &[
                 5,
                 "s"
             ),
+        ],
+    },
+    Card {
+        title: "Scrubbing",
+        description: "Dragging the playhead along the timeline.",
+        fields: &[
+            switch!(
+                "editor.fast_scrub",
+                "Fast scrubbing",
+                "A quick drag through a long video shows keyframes instead of exact frames while it is quick, when \
+                 that shows clearly more pictures on this file (RustCut measures its seeks). Slowing down, resting \
+                 and the release show the exact frame; clicks, keys and sections always do. A small symbol in the \
+                 timeline shows when it is on.",
+                editor.fast_scrub
+            ),
+            number!(
+                "editor.fast_scrub_min_secs",
+                "For videos longer than",
+                "Shorter videos always show exact frames.",
+                editor.fast_scrub_min_secs: u32,
+                10..=3600,
+                10,
+                "s"
+            )
+            .under(fast_scrub_on),
+            choice!(
+                "editor.fast_scrub_sensitivity",
+                "Sensitivity",
+                "How quick a drag must be: Low only for very fast drags, High already for moderate ones.",
+                editor.fast_scrub_sensitivity,
+                [
+                    (ScrubSensitivity::Low, "Low"),
+                    (ScrubSensitivity::Normal, "Normal"),
+                    (ScrubSensitivity::High, "High")
+                ]
+            )
+            .under(fast_scrub_on),
         ],
     },
     Card {

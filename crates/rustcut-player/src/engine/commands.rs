@@ -6,12 +6,14 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Instant;
 
 use libmpv2::Mpv;
 
 use super::audio::{self, AudioOptions};
 use super::options::{self, PreviewQuality};
+use super::seek_gate::{SeekClock, SeekGate, Target};
 use super::video::{self, VideoFilter};
 
 /// What the app (and the player's own threads) ask mpv to do.
@@ -66,6 +68,8 @@ pub(crate) enum Command {
         software: bool,
     },
     SurfaceLost,
+    /// mpv showed the picture of the seek in flight (`playback-restart`, from the event thread): the waiting one goes.
+    SeekSettled,
     /// Shut the core down; the thread ends after it.
     Quit,
 }
@@ -205,6 +209,8 @@ impl Session {
             Command::SetVolume(volume) => vec![Op::Double("volume", volume.clamp(0.0, super::MAX_VOLUME))],
             Command::SetSpeed(speed) => vec![Op::Double("speed", speed.clamp(MIN_SPEED, MAX_SPEED))],
             Command::SetLoop(on) => vec![Op::Text("loop-file", if on { "inf" } else { "no" }.to_owned())],
+            // The seek gate in `run` handles it.
+            Command::SeekSettled => Vec::new(),
             Command::Quit => vec![Op::Command("quit", Vec::new())],
         }
     }
@@ -321,13 +327,57 @@ pub(crate) fn coalesce(batch: Vec<Command>) -> Vec<Command> {
     out
 }
 
-/// Runs until [`Command::Quit`] or until every sender is gone.
-pub(crate) fn run(mpv: &Arc<Mpv>, commands: &Receiver<Command>, mut session: Session) {
+/// Runs until [`Command::Quit`] or until every sender is gone. Seeks pass the [`SeekGate`]: one in flight, the newest
+/// waits; `clock` tells the event thread which seek a restart settles.
+pub(crate) fn run(mpv: &Arc<Mpv>, commands: &Receiver<Command>, mut session: Session, clock: &SeekClock) {
     tracing::debug!("[Player] Command thread started");
-    while let Ok(first) = commands.recv() {
+    let mut gate = SeekGate::default();
+    loop {
+        let first = match gate.deadline() {
+            Some(deadline) => match commands.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(command) => command,
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Some(target) = gate.expired(Instant::now()) {
+                        send_seek(mpv, &mut session, clock, target);
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match commands.recv() {
+                Ok(command) => command,
+                Err(_) => break,
+            },
+        };
         let mut batch = vec![first];
         batch.extend(commands.try_iter());
         for command in coalesce(batch) {
+            let now = Instant::now();
+            match command {
+                Command::Seek { seconds, exact } => {
+                    if let Some(target) = gate.request(Target { seconds, exact }, now) {
+                        send_seek(mpv, &mut session, clock, target);
+                    }
+                    continue;
+                }
+                Command::SeekSettled => {
+                    if let Some(target) = gate.settled(now) {
+                        send_seek(mpv, &mut session, clock, target);
+                    }
+                    continue;
+                }
+                // These act on the position: the waiting seek goes first.
+                Command::FrameStep { .. } | Command::BackstepFailed { .. } | Command::TogglePause => {
+                    if let Some(target) = gate.flush(now) {
+                        send_seek(mpv, &mut session, clock, target);
+                    }
+                }
+                Command::Open { .. } => {
+                    gate.reset();
+                    clock.clear();
+                }
+                _ => {}
+            }
             let quit = command == Command::Quit;
             for op in session.handle(command) {
                 execute(mpv, &op);
@@ -339,6 +389,16 @@ pub(crate) fn run(mpv: &Arc<Mpv>, commands: &Receiver<Command>, mut session: Ses
         }
     }
     tracing::debug!("[Player] Command thread ended (no senders left)");
+}
+
+fn send_seek(mpv: &Mpv, session: &mut Session, clock: &SeekClock, target: Target) {
+    clock.start(target, Instant::now());
+    for op in session.handle(Command::Seek {
+        seconds: target.seconds,
+        exact: target.exact,
+    }) {
+        execute(mpv, &op);
+    }
 }
 
 pub(crate) fn execute(mpv: &Mpv, op: &Op) {

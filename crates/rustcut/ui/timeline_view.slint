@@ -6,6 +6,8 @@
 
 import { Theme } from "styles.slint";
 import { Shortcuts } from "shortcuts.slint";
+import { AppIcon, IconId } from "icons.slint";
+import { TooltipHost } from "tooltip.slint";
 
 export struct TimelineTick {
     x: length,
@@ -55,6 +57,8 @@ export global Timeline {
     in property <bool> readout-shown;
     in property <length> readout-x;
     in property <string> readout-text;
+    // A quick drag seeks to keyframes now (fast scrubbing): the pill in the track's middle says so.
+    in property <bool> fast-scrub;
     // The pointer's shape: 0 default, 1 on an edge, 2 on a section that can be moved, 3 moving one.
     in property <int> cursor;
     in property <bool> zoomed;
@@ -80,6 +84,20 @@ export component TimelineStrip inherits Rectangle {
     height: TimelineMetrics.height;
     background: Theme.surface;
     clip: true;
+
+    // The pointer rests on the fast scrub pill: its tooltip (the pill has no touch area, presses go to the timeline).
+    property <bool> over-pill: Timeline.fast-scrub && touch.has-hover
+        && touch.mouse-x >= TimelineMetrics.inset + fast-pill.x
+        && touch.mouse-x < TimelineMetrics.inset + fast-pill.x + fast-pill.width
+        && touch.mouse-y >= fast-pill.y && touch.mouse-y < fast-pill.y + fast-pill.height;
+
+    changed over-pill => {
+        if self.over-pill {
+            fast-tip.enter();
+        } else {
+            fast-tip.leave();
+        }
+    }
 
     changed track-width => { Timeline.resized(self.track-width); }
     init => { Timeline.resized(self.track-width); }
@@ -177,6 +195,35 @@ export component TimelineStrip inherits Rectangle {
             width: 1px;
             height: TimelineMetrics.track-height;
             background: Theme.text.with-alpha(0.5);
+        }
+
+        // Fast scrubbing (2026-12-04): a small, faint pill in the middle of the track while a quick drag seeks to
+        // keyframes; under the playhead, so it never hides it, and without input of its own.
+        fast-pill := Rectangle {
+            x: Math.round((root.track-width - self.width) / 2 / 1px) * 1px;
+            y: root.track-y + (TimelineMetrics.track-height - self.height) / 2;
+            width: 32px;
+            height: 20px;
+            border-radius: self.height / 2;
+            background: Theme.surface.with-alpha(0.7);
+            border-width: 1px;
+            border-color: Theme.border;
+            opacity: Timeline.fast-scrub ? 0.85 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: Timeline.fast-scrub ? 120ms : 250ms; }
+
+            AppIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                icon: IconId.fast-scrub;
+                size: 14px;
+                color: Theme.text;
+            }
+
+            fast-tip := TooltipHost {
+                title: "Fast scrubbing";
+                text: "A quick drag through a long video shows keyframes, so the picture keeps up. Slow down or release for the exact frame.";
+            }
         }
 
         // The playhead on whole pixels: the head a small Path, the neck a Rectangle exactly one pixel wide (user review

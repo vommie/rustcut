@@ -22,6 +22,7 @@ pub mod queue;
 pub mod redact;
 pub mod render;
 pub mod rustview;
+pub mod scrub;
 pub mod settings;
 pub mod store;
 pub mod thumbs;

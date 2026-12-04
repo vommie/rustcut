@@ -109,6 +109,7 @@ deshake_zoom_speed = { tabler = "gauge", doc = "Deshake: how fast the adaptive z
 deshake_borders = { tabler = "border-outer", doc = "Deshake: what fills the borders" }
 deshake_interpolation = { tabler = "blur", doc = "Deshake: interpolation of moved pixels" }
 deshake_sharpen = { tabler = "sparkles", doc = "Deshake: sharpen after the transform" }
+fast_scrub = { tabler = "keyframes", doc = "Fast scrubbing: a quick drag on the timeline seeks to keyframes" }
 move_up = { tabler = "arrow-up", doc = "Move one place up" }
 move_down = { tabler = "arrow-down", doc = "Move one place down" }
 crop_edit = { tabler = "crop", doc = "Edit the crop on the video" }

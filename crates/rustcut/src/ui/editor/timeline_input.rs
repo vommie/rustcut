@@ -7,6 +7,7 @@
 use std::rc::Rc;
 
 use rustcut_core::edit::{Section, SectionId};
+use rustcut_core::scrub::SeekKind;
 use rustcut_core::time::Timestamp;
 use slint::ComponentHandle as _;
 
@@ -168,6 +169,9 @@ fn area(ruler: bool) -> Area {
 
 impl Editor {
     fn pointer_down(&self, x: f32, area: Area) {
+        // A drag whose release got lost ends here.
+        self.scrub_end();
+        let mut scrub = false;
         let target = {
             let mut st = self.state.borrow_mut();
             if !st.has_video || st.viewport.is_empty() {
@@ -209,38 +213,56 @@ impl Editor {
                 }
                 Hit::Empty => {
                     st.drag = Some(Drag::Scrub { fine: Fine::new(x) });
+                    scrub = true;
                     Some(st.viewport.time_at(x))
                 }
             }
         };
         if let Some(t) = target {
-            self.pointer_seek(t);
+            if scrub {
+                self.scrub_begin(t);
+            }
+            self.pointer_seek(t, SeekKind::Exact);
         }
         self.publish();
     }
 
-    /// A seek of the timeline's pointer: always to the exact frame (as PyCutRv and mpv's `hr-seek=yes` do; a keyframe
-    /// first made a press or a drag's end jump twice), and never twice to the same time in one press. A drag sends
-    /// many; the player's command thread runs only the newest of a burst.
-    fn pointer_seek(&self, t: Timestamp) {
-        if self.state.borrow_mut().sent.replace(t) == Some(t) {
-            return;
+    /// A seek of the timeline's pointer: to the exact frame (as PyCutRv and mpv's `hr-seek=yes` do; a keyframe first
+    /// made a press or a drag's end jump twice), except the steps of a quick scrub drag through a long video (fast
+    /// scrubbing, `scrub.rs`); never twice to the same time in one press, and never a keyframe seek where an exact one
+    /// went. The player keeps one seek in flight and sends only the newest of those waiting.
+    pub(super) fn pointer_seek(&self, t: Timestamp, kind: SeekKind) {
+        let exact = kind.is_exact();
+        {
+            let mut st = self.state.borrow_mut();
+            if st.sent.is_some_and(|(at, was_exact)| at == t && (was_exact || !exact)) {
+                return;
+            }
+            st.sent = Some((t, exact));
         }
-        self.with_player(|p| p.seek_to(t, true));
+        self.with_player(|p| p.seek_to(t, exact));
     }
 
-    fn pointer_moved(&self, x: f32, area: Area, pressed: bool, shift: bool, control: bool) {
+    fn pointer_moved(self: &Rc<Self>, x: f32, area: Area, pressed: bool, shift: bool, control: bool) {
         let rate = self.frame_rate();
         let gap = hit::min_gap(rate);
+        let mut scrub = false;
+        let mut lost_release = false;
         let (seek, layout_changed) = {
             let mut guard = self.state.borrow_mut();
             let st = &mut *guard;
             st.hover = Some(x);
             st.hover_on_ruler = area == Area::Ruler;
+            // A scrub whose release never arrived (the window lost the pointer): it ends like a release.
+            if !pressed && matches!(st.drag, Some(Drag::Scrub { .. })) {
+                st.drag = None;
+                lost_release = true;
+            }
             let mut drag = st.drag.filter(|_| pressed);
             let result = match &mut drag {
                 Some(Drag::Scrub { fine }) => {
                     st.cursor = Cursor::Default;
+                    scrub = true;
                     (Some(st.viewport.time_at(fine.follow(x, control))), false)
                 }
                 Some(Drag::Edge {
@@ -303,8 +325,21 @@ impl Editor {
             }
             result
         };
+        if lost_release {
+            self.scrub_end();
+            let last = self.state.borrow().sent.map(|(t, _)| t);
+            if let Some(t) = last {
+                self.pointer_seek(t, SeekKind::Exact);
+            }
+            self.state.borrow_mut().sent = None;
+        }
         if let Some(t) = seek {
-            self.pointer_seek(t);
+            let kind = if scrub {
+                self.scrub_moved(t, control)
+            } else {
+                SeekKind::Exact
+            };
+            self.pointer_seek(t, kind);
         }
         if layout_changed {
             self.publish();
@@ -329,9 +364,10 @@ impl Editor {
                 None => None,
             }
         };
-        // Where the drag ended, unless the player is already there.
+        // Where the drag ended, exactly, unless the player is already there; a fast scrub ends here.
+        let kind = self.scrub_end();
         if let Some(t) = target {
-            self.pointer_seek(t);
+            self.pointer_seek(t, kind);
         }
         self.state.borrow_mut().sent = None;
         self.publish();

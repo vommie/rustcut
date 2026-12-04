@@ -462,6 +462,7 @@ mod tests {
                 min_fps: 10.0,
                 max_fps: 10.0,
                 variable: false,
+                keyframe_interval_secs: None,
             }),
         };
         let titles: Vec<String> = summarize(&info).into_iter().map(|s| s.title).collect();

@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Fast scrubbing: a quick drag on the timeline through a long video shows keyframes instead of exact frames while it
+  is quick, so the picture keeps up with the pointer (in tests 4K files showed 2 to 3 pictures a second while dragging
+  fast, now 7 to 28). RustCut measures what seeks cost on the open file and switches only where keyframes show clearly
+  more pictures; slowing down, resting, Ctrl's fine drag and the release always show the exact frame, and clicks,
+  keys, marks and sections are never affected. A small faint symbol in the middle of the timeline shows while it is
+  on. Settings > Editor & Sections > Scrubbing: on/off (on by default), "For videos longer than" (60 s) and the
+  sensitivity (Low, Normal, High). Older settings files read the defaults.
+
+### Changed
+
+- Dragging on the timeline shows pictures while it moves: RustCut sends the player one seek at a time and keeps only
+  the newest target while mpv works on the last one. Before, every pointer move canceled the seek in progress, so a
+  drag over a long video often showed no picture until the release.
+
 ## [0.0.123] - 2026-12-03
 
 ### Changed

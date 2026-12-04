@@ -528,6 +528,7 @@ fn log_event(event: &PlayerEvent) {
         }
         PlayerEvent::Ended(reason) => tracing::info!(reason = ?reason, "[Player] Playback ended"),
         PlayerEvent::Property(property) => tracing::trace!(property = ?property, "[Player] Property"),
+        PlayerEvent::SeekSettled { .. } => tracing::trace!(event = ?event, "[Player] Seek settled"),
         other => tracing::debug!(event = ?other, "[Player] Event"),
     }
 }

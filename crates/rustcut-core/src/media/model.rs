@@ -212,6 +212,9 @@ pub struct FrameTiming {
     pub max_fps: f64,
     /// More than a stray gap differs clearly from the usual spacing.
     pub variable: bool,
+    /// The mean distance of the sample's keyframes in seconds; with one keyframe the sample's span (the distance is at
+    /// least that long); `None` when the sample marked none (fast scrubbing, 2026-12-04).
+    pub keyframe_interval_secs: Option<f64>,
 }
 
 /// Whether the frame rate is constant, as far as the probe can tell.
@@ -379,6 +382,7 @@ mod tests {
             min_fps: 25.0,
             max_fps: 25.0,
             variable: false,
+            keyframe_interval_secs: None,
         };
         let uneven = FrameTiming {
             min_fps: 10.0,

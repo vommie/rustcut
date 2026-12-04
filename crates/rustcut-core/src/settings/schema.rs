@@ -19,6 +19,8 @@ use super::wheel::FolderWheelSettings;
 use crate::folders::FolderTree;
 use crate::naming::DEFAULT_TEMPLATE;
 use crate::render::{DEFAULT_PROFILE_ID, RenderProfile, is_builtin_id};
+use crate::scrub::{self, ScrubSensitivity, ScrubTuning};
+use crate::time::Timestamp;
 
 #[serde_as]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,15 +125,37 @@ pub struct EditorSettings {
     /// A value this version does not know reads as the default.
     #[serde_as(as = "DefaultOnError")]
     pub on_job_load: OnJobLoad,
+    /// Fast scrubbing (2026-12-04): a quick drag on the timeline through a long video seeks to keyframes while it is
+    /// quick; the release and every other seek go to the exact frame. Older files read the defaults.
+    pub fast_scrub: bool,
+    /// Videos shorter than this many seconds always seek exactly.
+    pub fast_scrub_min_secs: u32,
+    #[serde_as(as = "DefaultOnError")]
+    pub fast_scrub_sensitivity: ScrubSensitivity,
 }
 
 impl Default for EditorSettings {
     fn default() -> Self {
+        let scrub = ScrubTuning::default();
         Self {
             auto_section: AutoSection::RangeOrWhole,
             seek_step_secs: 2,
             seek_step_long_secs: 10,
             on_job_load: OnJobLoad::Replace,
+            fast_scrub: scrub.enabled,
+            fast_scrub_min_secs: u32::try_from(scrub::DEFAULT_MIN_SECS).unwrap_or(60),
+            fast_scrub_sensitivity: scrub.sensitivity,
+        }
+    }
+}
+
+impl EditorSettings {
+    /// What the scrub rule needs of these settings.
+    pub fn scrub_tuning(&self) -> ScrubTuning {
+        ScrubTuning {
+            enabled: self.fast_scrub,
+            min_duration: Timestamp::from_secs(i64::from(self.fast_scrub_min_secs)),
+            sensitivity: self.fast_scrub_sensitivity,
         }
     }
 }
@@ -592,6 +616,16 @@ impl VersionedFile for Settings {
             !(1..=3_600).contains(&self.editor.seek_step_long_secs),
         ) {
             self.editor.seek_step_long_secs = self.editor.seek_step_long_secs.clamp(1, 3_600);
+        }
+        let scrub_range = scrub::MIN_MIN_SECS..=scrub::MAX_MIN_SECS;
+        if fix(
+            "editor.fast_scrub_min_secs limited to 10-3600",
+            !scrub_range.contains(&self.editor.fast_scrub_min_secs),
+        ) {
+            self.editor.fast_scrub_min_secs = self
+                .editor
+                .fast_scrub_min_secs
+                .clamp(scrub::MIN_MIN_SECS, scrub::MAX_MIN_SECS);
         }
         let hold = self.general.hold_to_confirm_ms;
         if fix(
