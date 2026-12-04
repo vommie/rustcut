@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.0.129] - 2026-12-04
+
 ### Removed
 
 - Settings: the title above each page (the sidebar already marks the page) and the bar at the bottom with "Close"
@@ -1794,7 +1796,8 @@ The first release of RustCut.
   end of playback, not a failure; a real failure of the video output still shows the error over the video.
 - FLAC audio honors the channel count and the sample rate of a profile (both were ignored).
 
-[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.128...HEAD
+[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.129...HEAD
+[0.0.129]: https://github.com/vommie/rustcut/compare/v0.0.128...v0.0.129
 [0.0.128]: https://github.com/vommie/rustcut/compare/v0.0.125...v0.0.128
 [0.0.125]: https://github.com/vommie/rustcut/compare/v0.0.123...v0.0.125
 [0.0.123]: https://github.com/vommie/rustcut/compare/v0.0.122...v0.0.123
