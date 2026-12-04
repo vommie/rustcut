@@ -147,7 +147,7 @@ fn ineligible_drags_stay_exact() {
         ("off", off),
         ("audio only", audio),
         ("fine", fine),
-        ("exact keeps up", quick),
+        ("exact keeps up at this speed", quick),
         ("not measured", unmeasured),
     ] {
         let mut scrub = Scrub::new(ms(0), secs(1.0));
@@ -187,7 +187,8 @@ fn the_gain_follows_the_measured_costs_and_the_keyframe_interval() {
     intra.costs = SeekCosts::default();
     intra.costs.record(SeekKind::Exact, ms(25));
     intra.costs.record(SeekKind::Keyframe, ms(25));
-    assert_eq!(gain(300.0, &intra.facts, &intra.costs), Some(0.0));
+    let g = gain(300.0, &intra.facts, &intra.costs).unwrap_or(9.0);
+    assert!(g <= 1.0 + 1e-9, "all-intra gains nothing: {g}");
     // Unknown interval: the times alone.
     let mut unknown = ctx;
     unknown.facts.keyframe_interval = None;
@@ -341,4 +342,90 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn turning_back_during_a_fast_drag_stays_fast() {
+    let ctx = long_gop();
+    let mut scrub = Scrub::new(ms(0), secs(100.0));
+    drag(&mut scrub, &ctx, 0, 100.0, 200.0, 1000);
+    assert!(scrub.is_fast());
+    let back = drag(&mut scrub, &ctx, 1000, 300.0, -200.0, 1000);
+    assert!(
+        back.iter().all(|(_, d)| d.kind == SeekKind::Keyframe && !d.switched),
+        "no exact seek at the turn"
+    );
+    let forth = drag(&mut scrub, &ctx, 2000, 100.0, 200.0, 600);
+    assert!(forth.iter().all(|(_, d)| d.kind == SeekKind::Keyframe));
+}
+
+#[test]
+fn holding_the_pointer_past_the_end_switches_back() {
+    let ctx = long_gop();
+    let mut scrub = Scrub::new(ms(0), secs(200.0));
+    drag(&mut scrub, &ctx, 0, 200.0, 200.0, 500);
+    assert!(scrub.is_fast());
+    // Past the bar's end every move reads the duration.
+    let mut back = None;
+    for i in 1..40_i64 {
+        let t = 500 + i * TICK;
+        if scrub.update(ms(t), Timestamp::from_secs(300), &ctx).switched {
+            back = Some(i * TICK);
+            break;
+        }
+    }
+    assert!(back.is_some_and(|b| b <= 400), "exact at the end after {back:?} ms");
+}
+
+#[test]
+fn an_old_keyframe_time_is_guessed_again() {
+    let mut ctx = long_gop();
+    ctx.facts.keyframe_interval = Some(secs(2.0));
+    ctx.costs = SeekCosts::default();
+    // Measured once while the file was busy, then exact seeks got fast (cached, hardware decoding).
+    ctx.costs.record(SeekKind::Keyframe, ms(60));
+    for _ in 0..10 {
+        ctx.costs.record(SeekKind::Exact, ms(35));
+    }
+    let g = gain(1000.0, &ctx.facts, &ctx.costs).unwrap_or(0.0);
+    assert!(g < 1.2, "a recent slow keyframe time says it does not pay: {g}");
+    for _ in 0..30 {
+        ctx.costs.record(SeekKind::Exact, ms(35));
+    }
+    assert_eq!(ctx.costs.recent_keyframe(), None);
+    let g = gain(1000.0, &ctx.facts, &ctx.costs).unwrap_or(0.0);
+    assert!(
+        g >= 1.5,
+        "an old one is guessed again, so a fast drag measures anew: {g}"
+    );
+    ctx.costs.record(SeekKind::Keyframe, ms(30));
+    assert!(ctx.costs.recent_keyframe().is_some());
+}
+
+#[test]
+fn fast_exact_seeks_still_gain_up_to_the_screen_rate() {
+    let mut ctx = long_gop();
+    ctx.facts.keyframe_interval = Some(secs(2.0));
+    ctx.costs = SeekCosts::default();
+    ctx.costs.record(SeekKind::Exact, ms(35));
+    ctx.costs.record(SeekKind::Keyframe, ms(12));
+    // 28 exact pictures a second against 60 keyframe pictures (the screen's limit).
+    let g = gain(1000.0, &ctx.facts, &ctx.costs).unwrap_or(0.0);
+    assert!((g - 60.0 * 0.035).abs() < 1e-6, "{g}");
+    // Exact seeks of a screen frame or less: nothing to gain.
+    ctx.costs = SeekCosts::default();
+    ctx.costs.record(SeekKind::Exact, ms(12));
+    ctx.costs.record(SeekKind::Keyframe, ms(6));
+    assert!(gain(1000.0, &ctx.facts, &ctx.costs).unwrap_or(9.0) <= 1.0 + 1e-9);
+}
+
+#[test]
+fn all_intra_files_never_switch_even_before_a_keyframe_seek() {
+    let mut ctx = long_gop();
+    ctx.facts.keyframe_interval = Some(ms(33));
+    ctx.costs = SeekCosts::default();
+    ctx.costs.record(SeekKind::Exact, ms(25));
+    let mut scrub = Scrub::new(ms(0), secs(1.0));
+    let steps = drag(&mut scrub, &ctx, 0, 1.0, 1000.0, 200);
+    assert_eq!(first_fast(&steps), None);
 }

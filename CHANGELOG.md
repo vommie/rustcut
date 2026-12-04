@@ -40,6 +40,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Escape in the search fields of Settings > Hotkeys and Settings > Messages now empties a filled field first; the
   next Escape closes the window as before. The clear button of these fields has a tooltip.
 
+### Fixed
+
+- Fast scrubbing could stay off after a while: once a file was cached or exact seeks got fast (hardware decoding),
+  a fixed limit kept it from switching, and a keyframe seek time measured while the file was still busy was kept for
+  good. It now compares the pictures a second each way shows, at most as many as a screen shows, and measures an old
+  keyframe seek time anew.
+- Turning back during a fast drag on the timeline stays fast instead of seeking exactly at the turn.
+- The end of a drag on the timeline shows its exact frame sooner: the seek still in progress is dropped (on 4K files
+  the picture came a whole seek later).
+
 ## [0.0.125] - 2026-12-04
 
 ### Added

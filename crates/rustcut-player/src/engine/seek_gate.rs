@@ -40,6 +40,13 @@ impl SeekGate {
         }
     }
 
+    /// `target` goes now, whatever is in flight (mpv drops a seek it is working on for a newer one); nothing waits.
+    pub(crate) fn preempt(&mut self, target: Target, now: Instant) -> Target {
+        self.pending = None;
+        self.in_flight = Some(now);
+        target
+    }
+
     /// mpv showed the seek in flight: the waiting one goes next.
     pub(crate) fn settled(&mut self, now: Instant) -> Option<Target> {
         self.in_flight = None;
@@ -162,6 +169,17 @@ mod tests {
             Some(at(4.0, true)),
             "an idle gate sends at once"
         );
+    }
+
+    #[test]
+    fn a_seek_now_drops_what_waits() {
+        let t0 = Instant::now();
+        let mut gate = SeekGate::default();
+        gate.request(at(1.0, false), t0);
+        gate.request(at(2.0, false), t0);
+        assert_eq!(gate.preempt(at(3.0, true), t0), at(3.0, true));
+        assert_eq!(gate.settled(t0), None, "the older waiting seek is gone");
+        assert_eq!(gate.request(at(4.0, true), t0), Some(at(4.0, true)));
     }
 
     #[test]

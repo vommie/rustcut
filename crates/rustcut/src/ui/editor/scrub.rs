@@ -25,6 +25,8 @@ pub(super) struct ScrubDriver {
     drag: RefCell<Option<Scrub>>,
     /// The pointer's last time in this drag (a drag that slows down seeks it exactly).
     last: Cell<Timestamp>,
+    /// This drag's steps, those that went to keyframes and its switches (for the log at its end).
+    steps: Cell<(u32, u32, u32)>,
     rest: slint::Timer,
 }
 
@@ -36,6 +38,7 @@ impl ScrubDriver {
             costs: Cell::new(SeekCosts::default()),
             drag: RefCell::new(None),
             last: Cell::new(Timestamp::ZERO),
+            steps: Cell::new((0, 0, 0)),
             rest: slint::Timer::default(),
         }
     }
@@ -61,6 +64,15 @@ impl Editor {
         let driver = &self.scrub;
         *driver.drag.borrow_mut() = Some(Scrub::new(driver.now(), t));
         driver.last.set(t);
+        driver.steps.set((0, 0, 0));
+        let ctx = self.scrub_context(false);
+        tracing::debug!(
+            at = %t,
+            eligible = ctx.eligible(),
+            costs = ?ctx.costs,
+            keyframe_interval = ?ctx.facts.keyframe_interval,
+            "[Editor] Scrub drag starts"
+        );
     }
 
     /// The scrub drag moved to `t` (`fine` = Ctrl): the seek it sends.
@@ -72,6 +84,12 @@ impl Editor {
             Some(scrub) => scrub.update(driver.now(), t, &ctx),
             None => return SeekKind::Exact,
         };
+        let (steps, keyframes, switches) = driver.steps.get();
+        driver.steps.set((
+            steps.saturating_add(1),
+            keyframes.saturating_add(u32::from(!decision.kind.is_exact())),
+            switches.saturating_add(u32::from(decision.switched)),
+        ));
         if decision.switched {
             self.scrub_switched(decision.kind);
         }
@@ -88,6 +106,10 @@ impl Editor {
             .take()
             .map_or(SeekKind::Exact, |mut s| s.release());
         driver.rest.stop();
+        let (steps, keyframes, switches) = driver.steps.replace((0, 0, 0));
+        if steps > 0 {
+            tracing::debug!(steps, keyframes, switches, "[Editor] Scrub drag ends");
+        }
         if was_fast {
             tracing::debug!("[Editor] Fast scrubbing ends with the drag");
             self.show_fast_scrub(false);
@@ -111,7 +133,7 @@ impl Editor {
         if decision.switched {
             self.scrub_switched(decision.kind);
             if decision.kind.is_exact() {
-                self.pointer_seek(driver.last.get(), SeekKind::Exact);
+                self.pointer_seek(driver.last.get(), SeekKind::Exact, true);
             }
         }
     }

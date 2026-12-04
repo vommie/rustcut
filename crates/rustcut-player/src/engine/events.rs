@@ -173,7 +173,7 @@ pub(super) fn run(
             Some(Ok(Event::VideoReconfig)) => PlayerEvent::VideoReconfigured,
             Some(Ok(Event::PlaybackRestart)) => {
                 if let Some(settled) = clock.take(Instant::now()) {
-                    tracing::trace!(exact = settled.exact, latency = ?settled.latency, "[Player] Seek done");
+                    tracing::trace!(seconds = settled.seconds, exact = settled.exact, latency = ?settled.latency, "[Player] Seek done");
                     commands.send(Command::SeekSettled).ok();
                     on_event(PlayerEvent::SeekSettled {
                         seconds: settled.seconds,

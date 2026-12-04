@@ -42,6 +42,19 @@ impl PlayerBridge {
         self.refresh();
     }
 
+    /// Jumps to the exact frame at `t` at once, dropping a seek still in flight: where a drag on the timeline was pressed
+    /// or released.
+    pub fn seek_now(&self, t: Timestamp) {
+        if !self.is_loaded() {
+            return;
+        }
+        self.end_reverse();
+        let t = t.max(Timestamp::ZERO);
+        self.state.lock().seeking(t);
+        self.command(|p| p.seek_now(t.as_secs_f64()));
+        self.refresh();
+    }
+
     /// Jumps by `seconds` (negative = back) to the exact frame. The step starts at the playhead, which is the target of a
     /// seek still in flight: quick presses add up, and a mark set right after them lands where the steps went.
     pub fn seek_by(&self, seconds: f64) {
