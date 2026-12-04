@@ -24,6 +24,7 @@ import { SettingsHotkeys } from "settings_hotkeys.slint";
 import { SettingsAbout } from "settings_about.slint";
 import { SettingsMessages } from "settings_messages.slint";
 import { SettingsPlugins, SettingsPluginPage } from "settings_plugins.slint";
+import { SettingsSearchResults } from "settings_search_results.slint";
 
 export component SettingsWindow inherits Window {
     title: "RustCut - Settings";
@@ -45,6 +46,17 @@ export component SettingsWindow inherits Window {
             // A drag of list rows runs: Escape cancels it (P9.4).
             if event.text == Key.Escape && DragState.active {
                 DragState.cancel();
+                return accept;
+            }
+            // Ctrl+F: into the search over every page (2026-12-04).
+            if event.modifiers.control && !event.modifiers.alt && (event.text == "f" || event.text == "F") {
+                SettingsUi.search-focus += 1;
+                return accept;
+            }
+            // Escape ends a search first, then closes the window.
+            if event.text == Key.Escape && SettingsUi.search-text != "" {
+                SettingsUi.search-text = "";
+                SettingsUi.search-edited("");
                 return accept;
             }
             if event.text == Key.Escape && SettingsUi.recording == "" {
@@ -85,14 +97,14 @@ export component SettingsWindow inherits Window {
 
                         Text {
                             horizontal-stretch: 1;
-                            text: SettingsUi.page-title;
+                            text: SettingsUi.searching ? "Search results" : SettingsUi.page-title;
                             color: Theme.text;
                             font-size: 16px;
                             font-weight: 700;
                             vertical-alignment: center;
                         }
 
-                        if SettingsUi.resettable: VerticalLayout {
+                        if SettingsUi.resettable && !SettingsUi.searching: VerticalLayout {
                             alignment: center;
 
                             IconButton {
@@ -127,7 +139,7 @@ export component SettingsWindow inherits Window {
 
                     // The small wheel stays in view beside the wheel's options (P12): it stands at their top and stops
                     // at the page's top while they scroll.
-                    if SettingsUi.special == 1 && root.preview-beside: WheelPreview {
+                    if SettingsUi.special == 1 && root.preview-beside && !SettingsUi.searching: WheelPreview {
                         x: scroll.content-width - self.width - 16px;
                         y: Math.max(8px, 32px + FolderTreeUi.tree-height + scroll.viewport-y);
                         width: FolderTreeUi.wheel-size;
@@ -152,6 +164,7 @@ export component SettingsWindow inherits Window {
                     // Every page keeps its own scroll position while RustCut runs (user review 2026-10-27): a page
                     // shown for the first time starts at its top.
                     scroll := SettingsScroll {
+                        visible: !SettingsUi.searching;
                         width: parent.width;
                         height: parent.height;
                         content-height: page.preferred-height;
@@ -230,6 +243,12 @@ export component SettingsWindow inherits Window {
 
                             if SettingsUi.special == 9: SettingsPluginPage { }
                         }
+                    }
+
+                    // The search's results stand in the page's place (the page keeps its scroll position).
+                    if SettingsUi.searching: SettingsSearchResults {
+                        width: parent.width;
+                        height: parent.height;
                     }
 
                     BubbleLayer {

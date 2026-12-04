@@ -27,6 +27,8 @@ component ProfileRows inherits VerticalLayout {
 
     for item in root.rows: OptionRow {
         option: item;
+        // The search's jumps (2026-12-04).
+        jump-prefix: "settings:profile.";
         choose(key, index) => { SettingsUi.profile-choose(key, index); }
         slide(key, position) => { SettingsUi.profile-slide(key, position); }
         toggle(key) => { SettingsUi.profile-toggle(key); }

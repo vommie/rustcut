@@ -1,10 +1,12 @@
 // The category list of the Settings window, after RustView's crates/rustview/ui/settings_sidebar.slint (the categories
-// come from Rust).
+// come from Rust), with the search over every page at its top (2026-12-04): while it runs, each page shows how many
+// results it has, and a page without any is dimmed.
 
 import { Theme } from "styles.slint";
 import { SettingsScroll } from "settings_scroll.slint";
 import { AppIcon, IconId } from "icons.slint";
-import { SettingsPageItem } from "settings_types.slint";
+import { SettingsPageItem, SettingsUi } from "settings_types.slint";
+import { SettingsSearch } from "settings_search.slint";
 
 export component SettingsCategoryItem inherits Rectangle {
     in property <string> title: "";
@@ -14,6 +16,9 @@ export component SettingsCategoryItem inherits Rectangle {
     // The page has sub-pages: the chevron at the right end folds them in and out.
     in property <bool> expandable: false;
     in property <bool> expanded: false;
+    // The page's results while the search runs ("" = no search), and none.
+    in property <string> count;
+    in property <bool> dimmed;
     callback clicked();
     callback toggled();
 
@@ -32,12 +37,39 @@ export component SettingsCategoryItem inherits Rectangle {
 
         Text {
             horizontal-stretch: 1;
+            opacity: root.dimmed ? 0.45 : 1;
             text: root.title;
             color: root.is-active ? Theme.primary : Theme.text;
             font-weight: root.is-active ? 700 : 400;
             font-size: root.depth > 0 ? 11px : 12px;
             vertical-alignment: center;
             overflow: elide;
+        }
+
+        if root.count != "": VerticalLayout {
+            alignment: center;
+            opacity: root.dimmed ? 0.45 : 1;
+
+            Rectangle {
+                height: 16px;
+                min-width: 16px;
+                border-radius: 8px;
+                background: root.dimmed ? transparent : Theme.surface-selected;
+
+                HorizontalLayout {
+                    padding-left: 5px;
+                    padding-right: 5px;
+
+                    Text {
+                        text: root.count;
+                        font-size: 10px;
+                        font-weight: 600;
+                        color: root.dimmed ? Theme.text-muted : Theme.text;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
         }
 
         if root.expandable: Rectangle {
@@ -75,27 +107,62 @@ export component SettingsSidebar inherits Rectangle {
         background: Theme.border;
     }
 
-    // A window too low for every page scrolls the list (user review 2026-10-27).
-    list-scroll := SettingsScroll {
+    VerticalLayout {
         width: parent.width - 1px;
-        height: parent.height;
-        content-height: list.preferred-height;
 
-        list := VerticalLayout {
-            width: list-scroll.content-width;
-            padding: 8px;
+        // The search over every page: at the top, as wide as the page rows, centered on the page header's line
+        // (the header is 48px high).
+        VerticalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 11px;
+            padding-bottom: 3px;
             spacing: 4px;
-            alignment: start;
 
-            for cat[idx] in root.categories: SettingsCategoryItem {
-                title: cat.title;
-                depth: cat.depth;
-                expandable: cat.expandable;
-                expanded: cat.expanded;
-                height: cat.depth > 0 ? 28px : 34px;
-                is-active: root.active-category == idx;
-                clicked => { root.category-selected(idx); }
-                toggled => { root.category-toggled(idx); }
+            SettingsSearch {
+                text <=> SettingsUi.search-text;
+                placeholder: "Search every setting";
+                badge: SettingsUi.search-badge;
+                badge-tooltip: "Settings that match";
+                invalid: SettingsUi.search-error != "";
+                steps: true;
+                focus-serial: SettingsUi.search-focus;
+                edited(text) => { SettingsUi.search-edited(text); }
+                step(by) => { SettingsUi.search-step(by); }
+                accepted => { SettingsUi.search-accept(); }
+            }
+
+            if SettingsUi.search-error != "": Text {
+                text: SettingsUi.search-error;
+                color: Theme.status-corrupt;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+        }
+
+        // A window too low for every page scrolls the list (user review 2026-10-27).
+        list-scroll := SettingsScroll {
+            vertical-stretch: 1;
+            content-height: list.preferred-height;
+
+            list := VerticalLayout {
+                width: list-scroll.content-width;
+                padding: 8px;
+                spacing: 4px;
+                alignment: start;
+
+                for cat[idx] in root.categories: SettingsCategoryItem {
+                    title: cat.title;
+                    depth: cat.depth;
+                    expandable: cat.expandable;
+                    expanded: cat.expanded;
+                    count: cat.count;
+                    dimmed: cat.dimmed;
+                    height: cat.depth > 0 ? 28px : 34px;
+                    is-active: root.active-category == idx;
+                    clicked => { root.category-selected(idx); }
+                    toggled => { root.category-toggled(idx); }
+                }
             }
         }
     }

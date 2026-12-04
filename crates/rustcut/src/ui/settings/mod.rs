@@ -23,6 +23,7 @@ mod plugins;
 mod profiles;
 mod ratios;
 mod rows;
+mod search;
 mod status;
 mod view;
 
@@ -48,7 +49,7 @@ use crate::ui::notices::{self, Kind, Notice};
 use crate::ui::render_settings::state::Encoders;
 use crate::util::model::{sync, sync_with};
 /// The jump mark on the selected profile's row of Settings > Render Profiles (`settings_profiles.slint`).
-const PROFILE_JUMP_KEY: &str = "settings:profiles.selected";
+pub(super) const PROFILE_JUMP_KEY: &str = "settings:profiles.selected";
 
 use crate::{
     HoldConfirm, HotkeyRowView, MainWindow, MessageKindView, OptionRowView, ProfileItemView, RatioChipView,
@@ -148,6 +149,8 @@ pub struct SettingsBridge {
     diag: RefCell<diagnostics::DiagState>,
     /// The programs' and the RustView test's states beside their rows (0.0.67).
     status: RefCell<status::Board>,
+    /// The search over every page (2026-12-04).
+    search: RefCell<search::Search>,
 }
 
 impl SettingsBridge {
@@ -205,6 +208,7 @@ impl SettingsBridge {
             messages_shown: RefCell::default(),
             diag: RefCell::default(),
             status: RefCell::default(),
+            search: RefCell::default(),
             folder_page: folder_tree::FolderPage::new(state),
             pictures: Rc::clone(pictures),
             presence: Rc::default(),
@@ -277,8 +281,13 @@ impl SettingsBridge {
         let window = self.window.borrow();
         let Some(window) = window.as_ref() else { return };
         self.restore_position(window);
+        let was_shown = window.window().is_visible();
         if let Err(e) = window.show() {
             tracing::error!(error = %e, "[Settings] The settings window could not be shown");
+        }
+        // Opened (not only brought to another page): ready to search, like the siblings.
+        if !was_shown {
+            self.search_focus();
         }
         tracing::debug!(page = self.page.get().id(), "[Settings] Window shown");
     }
@@ -320,6 +329,7 @@ impl SettingsBridge {
         self.hotkeys.borrow_mut().cancel();
         crate::ui::color_picker::close();
         self.capture_size(window);
+        self.search_end();
         self.publish();
     }
 
@@ -403,6 +413,7 @@ impl SettingsBridge {
             );
         }
         input::connect(&self.me, &window);
+        search::connect(&self.me, &window);
         self.folder_page.attach(&window);
         folder_tree::connect(&self.me, &window);
         ratios::connect(&self.me, &window);
@@ -498,7 +509,9 @@ impl SettingsBridge {
         let ui = window.global::<SettingsUi<'_>>();
         let page = self.page.get();
         let settings = self.writer.current();
+        self.search_pages_changed();
         let sub = self.publish_page_list(&ui);
+        self.search_publish();
         ui.set_special(match page.special() {
             _ if sub.is_some() => 9,
             Special::None => 0,

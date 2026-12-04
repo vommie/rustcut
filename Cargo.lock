@@ -1608,6 +1608,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "deunicode"
+version = "1.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "abd57806937c9cc163efc8ea3910e00a62e2aeb0b8119f1793a978088f8f6b04"
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5829,7 +5835,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut"
-version = "0.0.125"
+version = "0.0.126"
 dependencies = [
  "arboard",
  "ashpd",
@@ -5870,7 +5876,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut-core"
-version = "0.0.125"
+version = "0.0.126"
 dependencies = [
  "atomic-write-file",
  "az",
@@ -5878,6 +5884,7 @@ dependencies = [
  "base64 0.23.1",
  "blake3",
  "criterion",
+ "deunicode",
  "directories",
  "hex",
  "humansize",
@@ -5913,6 +5920,7 @@ dependencies = [
  "serde_with",
  "sha1",
  "shlex 2.0.1",
+ "strsim",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -5929,7 +5937,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut-player"
-version = "0.0.125"
+version = "0.0.126"
 dependencies = [
  "glow",
  "hdrhistogram",
@@ -5954,7 +5962,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut-plugin-host"
-version = "0.0.125"
+version = "0.0.126"
 dependencies = [
  "regex",
  "semver",
@@ -5972,7 +5980,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut-thumbs"
-version = "0.0.125"
+version = "0.0.126"
 dependencies = [
  "ffmpeg-next",
  "ioprio",
@@ -5986,7 +5994,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut-thumbs-protocol"
-version = "0.0.125"
+version = "0.0.126"
 dependencies = [
  "serde",
  "serde_json",

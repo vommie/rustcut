@@ -113,7 +113,7 @@ impl SettingsBridge {
     }
 
     /// RustCut's card: the plugin's switch, its limits, its facts and what can be done with it.
-    fn host_card(info: &PluginInfo, entry: &PluginEntry) -> PluginCardView {
+    pub(in crate::ui::settings) fn host_card(info: &PluginInfo, entry: &PluginEntry) -> PluginCardView {
         let id = info.id.as_str();
         let facts = view::details(info)
             .into_iter()

@@ -144,6 +144,15 @@ impl ProfilesPage {
             .collect()
     }
 
+    /// Every profile's id, name and summary, in the list's order (the search over every page).
+    pub fn named(&self) -> Vec<(String, String, String)> {
+        self.state
+            .library
+            .all()
+            .map(|p| (p.id.clone(), p.name.clone(), summary(p)))
+            .collect()
+    }
+
     /// The list position of profile `id`.
     pub fn index_of(&self, id: &str) -> Option<usize> {
         self.state.library.all().position(|p| p.id == id)

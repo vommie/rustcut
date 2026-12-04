@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A search over every setting at the top of the Settings window's sidebar (Ctrl+F; the field is ready when the
+  window opens). It finds options by their name, description, card, page, choices and other words for them
+  ("shortcut" finds the hotkeys, "dark mode" the colors), in any order, with small typos, and the config key typed
+  whole (`queue.workers`). It also finds every action on the Hotkeys page, every kind of message, the render
+  profiles and their encoding options, and the plugins' pages and options. The results stand in the page's place,
+  one card per page and card, with the matched part of each name marked; the sidebar counts each page's results and
+  dims the pages without any, and the field shows the total. Up and Down pick a result, Enter or a click opens it:
+  the page opens, its own filter is emptied if it would hide the setting, and the setting scrolls into view and
+  flashes. Escape empties the field, a second Escape closes the window. A search longer than 200 characters is
+  refused at the field. The search is not kept: opening a result, picking a page or closing the window ends it.
+
+### Changed
+
+- Escape in the search fields of Settings > Hotkeys and Settings > Messages now empties a filled field first; the
+  next Escape closes the window as before. The clear button of these fields has a tooltip.
+
 ## [0.0.125] - 2026-12-04
 
 ### Added
