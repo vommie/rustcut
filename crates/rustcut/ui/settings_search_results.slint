@@ -1,0 +1,179 @@
+// The results of the search over every page (2026-12-04), in place of the page while the search runs: one card per
+// page and card ("Player › Scrubbing") with the found settings, the label's matched parts marked, the description in
+// one line. A click or Enter jumps to the setting on its page (it scrolls into view and flashes, `jump.slint`); Up and
+// Down in the search field pick a result, which scrolls into view. Filled by src/ui/settings/search/.
+
+import { Theme } from "styles.slint";
+import { AppIcon, IconId, IconSize } from "icons.slint";
+import { SettingsScroll } from "settings_scroll.slint";
+import { SettingsCard } from "settings_card.slint";
+import { SearchPart, SearchHitView, SettingsUi } from "settings_types.slint";
+
+// The label in pieces, the matched ones on a tint (same weight and size: nothing moves while typing). The last piece
+// gives way when the label does not fit.
+component HitLabel inherits HorizontalLayout {
+    in property <[SearchPart]> parts;
+
+    alignment: start;
+
+    for part[i] in root.parts: Rectangle {
+        property <bool> last: i == root.parts.length - 1;
+
+        horizontal-stretch: self.last ? 1 : 0;
+        min-width: self.last ? Math.min(12px, label.preferred-width) : label.preferred-width;
+        max-width: label.preferred-width;
+        border-radius: 2px;
+        background: part.hit ? Theme.accent.with-alpha(Theme.dark ? 0.16 : 0.28) : transparent;
+
+        label := Text {
+            width: parent.width;
+            height: parent.height;
+            text: part.text;
+            color: part.hit && Theme.dark ? Theme.accent : Theme.text;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component HitRow inherits Rectangle {
+    in property <SearchHitView> hit;
+    // The row became the picked one: its place in the window, to scroll it into view.
+    callback picked(/* absolute y */ length, /* height */ length);
+
+    property <bool> current: root.hit.current;
+
+    height: 44px;
+    border-radius: 4px;
+    background: root.current ? Theme.surface-selected : touch.has-hover ? Theme.surface-hover : transparent;
+
+    changed current => {
+        if self.current {
+            root.picked(self.absolute-position.y, self.height);
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { SettingsUi.search-pick(root.hit.index); }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            HitLabel {
+                height: 18px;
+                parts: root.hit.parts;
+            }
+
+            // Always there (empty or not), so every label stands on the same line of its row.
+            Text {
+                text: root.hit.description;
+                color: Theme.text-muted;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            AppIcon {
+                icon: IconId.jump-to;
+                size: IconSize.sm;
+                color: root.current ? Theme.primary : Theme.text-muted;
+                opacity: root.current || touch.has-hover ? 1 : 0;
+            }
+        }
+    }
+}
+
+export component SettingsSearchResults inherits Rectangle {
+    // A new text starts the list at its top.
+    property <string> query: SettingsUi.search-query;
+    changed query => {
+        scroll.viewport-y = 0;
+    }
+
+    // Keeps the picked row inside the visible area (8px from its edges).
+    function reveal(y: length, height: length) {
+        let top = y - scroll.absolute-position.y;
+        if top < 8px {
+            scroll.viewport-y = Math.min(0px, scroll.viewport-y - top + 8px);
+        } else if top + height > scroll.visible-height - 8px {
+            scroll.viewport-y = Math.max(scroll.visible-height - scroll.content-height,
+                scroll.viewport-y - (top + height - scroll.visible-height + 8px));
+        }
+    }
+
+    scroll := SettingsScroll {
+        visible: SettingsUi.search-groups.length > 0;
+        width: parent.width;
+        height: parent.height;
+        content-height: list.preferred-height;
+
+        list := VerticalLayout {
+            width: scroll.content-width;
+            padding: 16px;
+            spacing: 16px;
+            alignment: start;
+
+            for group in SettingsUi.search-groups: SettingsCard {
+                title: group.title;
+
+                for hit in group.hits: HitRow {
+                    hit: hit;
+                    picked(y, height) => { root.reveal(y, height); }
+                }
+            }
+        }
+    }
+
+    // Nothing found: what was searched, and how to find more.
+    if SettingsUi.search-groups.length == 0: VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        alignment: center;
+        spacing: 8px;
+        padding: 32px;
+
+        HorizontalLayout {
+            alignment: center;
+
+            AppIcon {
+                icon: IconId.search;
+                size: IconSize.xl;
+                color: Theme.text-muted;
+            }
+        }
+
+        Text {
+            text: "No setting matches \"" + SettingsUi.search-query + "\".";
+            color: Theme.text;
+            font-size: 13px;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            Text {
+                width: Math.min(420px, root.width - 64px);
+                text: SettingsUi.search-empty;
+                color: Theme.text-muted;
+                font-size: 11px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

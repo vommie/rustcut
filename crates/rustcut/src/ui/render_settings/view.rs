@@ -165,6 +165,11 @@ pub fn row_label(row: Row) -> &'static str {
     option_of(row, RateControl::Quality { value: 0 }).help().label
 }
 
+/// The label and tooltip of a row as the panel shows them (for the rate value: as in quality mode).
+pub fn row_help(row: Row) -> rustcut_core::render::OptionHelp {
+    option_of(row, RateControl::Quality { value: 0 }).help()
+}
+
 /// The help entry of a row (the rate value's depends on the mode).
 fn option_of(row: Row, rc: RateControl) -> OptionId {
     match row {

@@ -50,15 +50,32 @@ impl SettingsBridge {
         let items: Vec<SettingsPageItem> = list
             .rows
             .iter()
-            .map(|row| SettingsPageItem {
-                title: SharedString::from(row.title.as_str()),
-                depth: i32::from(row.depth),
-                expandable: row.expandable,
-                expanded: row.expanded,
+            .map(|row| {
+                // While the search runs: each page's results, none = dimmed.
+                let count = self.search_count(row);
+                SettingsPageItem {
+                    title: SharedString::from(row.title.as_str()),
+                    depth: i32::from(row.depth),
+                    expandable: row.expandable,
+                    expanded: row.expanded,
+                    // A page without results is dimmed, not counted (a column of zeros is noise).
+                    count: count
+                        .filter(|n| *n > 0)
+                        .map(|n| n.to_string())
+                        .unwrap_or_default()
+                        .into(),
+                    dimmed: count == Some(0),
+                }
             })
             .collect();
         sync(&self.models.pages, items);
-        ui.set_page(i32::try_from(list.row_of(&shown)).unwrap_or(0));
+        // The results show instead of a page: no row is the shown one.
+        let row = if self.searching() {
+            -1
+        } else {
+            i32::try_from(list.row_of(&shown)).unwrap_or(0)
+        };
+        ui.set_page(row);
         let slot = list.slot(&shown);
         while self.models.page_scroll.row_count() <= slot {
             self.models.page_scroll.push(0.0);
@@ -83,6 +100,8 @@ impl SettingsBridge {
         let Some(page) = self.page_list.borrow().at(index) else {
             return;
         };
+        // A page picked while the search runs ends it (like the siblings).
+        self.search_end();
         self.show_page(page);
     }
 

@@ -4,6 +4,7 @@
 // real place (the row says where for a few seconds), and "Don't show again" for hints and confirmations; "Muted" lists
 // what is muted with the way back. The search filters the two lists. Data and callbacks: `SettingsUi`.
 
+import { JumpFlash } from "jump.slint";
 import { TabStrip } from "tabs.slint";
 import { Theme } from "styles.slint";
 import { AppIcon, IconId, IconSize } from "icons.slint";
@@ -225,6 +226,11 @@ component KindRow inherits VerticalLayout {
                 }
             }
         }
+
+        // The search's jumps lead here (2026-12-04).
+        JumpFlash {
+            key: root.muted-list ? "" : "settings:message." + root.kind.id;
+        }
     }
 }
 
@@ -269,7 +275,7 @@ export component SettingsMessages inherits VerticalLayout {
                 description: "Choose a place per kind of message; \"Desktop\" adds a desktop notification. The test button shows the real message where it appears now (you can move this window aside). Critical messages (lock) always appear.";
 
                 SettingsSearch {
-                    initial: SettingsUi.messages-search;
+                    text <=> SettingsUi.messages-search;
                     placeholder: "Search messages";
                     edited(text) => { SettingsUi.messages-search-edited(text); }
                 }
@@ -290,7 +296,7 @@ export component SettingsMessages inherits VerticalLayout {
                 description: "Hints and confirmations you chose not to see again (\"Don't show again\" on a toast or above). The bell's history still lists them.";
 
                 SettingsSearch {
-                    initial: SettingsUi.messages-search;
+                    text <=> SettingsUi.messages-search;
                     placeholder: "Search muted messages";
                     edited(text) => { SettingsUi.messages-search-edited(text); }
                 }

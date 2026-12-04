@@ -2,6 +2,7 @@
 // action has is not taken at once: pressing it a second time moves it here. A key's cross removes it, the reset button
 // puts the action's default keys back, the held button beside the filter every default.
 
+import { JumpFlash } from "jump.slint";
 import { Theme } from "styles.slint";
 import { AppIcon, IconId, IconSize } from "icons.slint";
 import { IconButton } from "controls.slint";
@@ -95,7 +96,7 @@ export component SettingsHotkeys inherits SettingsCard {
 
         SettingsSearch {
             horizontal-stretch: 1;
-            initial: SettingsUi.hotkey-search;
+            text <=> SettingsUi.hotkey-search;
             placeholder: "Filter by action or key";
             edited(text) => { SettingsUi.hotkey-search-edited(text); }
         }
@@ -209,6 +210,11 @@ export component SettingsHotkeys inherits SettingsCard {
                     clicked => { SettingsUi.reset-hotkey(row.id); }
                 }
             }
+        }
+
+        // The search's jumps lead here (2026-12-04).
+        JumpFlash {
+            key: "settings:hotkey." + row.id;
         }
     }
 }
