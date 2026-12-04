@@ -76,34 +76,10 @@ export component SettingsWindow inherits Window {
                 category-toggled(index) => { SettingsUi.toggle-page(index); }
             }
 
+            // No title (the sidebar marks the page) and no footer (the title bar's close and Escape close the window;
+            // user request 2026-12-04).
             VerticalLayout {
                 horizontal-stretch: 1;
-
-                Rectangle {
-                    height: 48px;
-                    background: Theme.surface;
-
-                    Rectangle {
-                        y: parent.height - 1px;
-                        height: 1px;
-                        background: Theme.border;
-                    }
-
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 12px;
-                        spacing: 8px;
-
-                        Text {
-                            horizontal-stretch: 1;
-                            text: SettingsUi.searching ? "Search results" : SettingsUi.page-title;
-                            color: Theme.text;
-                            font-size: 16px;
-                            font-weight: 700;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
 
                 if SettingsUi.read-only-note != "": Rectangle {
                     background: Theme.accent.with-alpha(0.15);
@@ -245,44 +221,6 @@ export component SettingsWindow inherits Window {
                         width: scroll.content-width;
                         height: parent.height;
                         area: "settings";
-                    }
-                }
-
-                Rectangle {
-                    height: 40px;
-                    background: Theme.surface;
-
-                    Rectangle {
-                        y: 0;
-                        height: 1px;
-                        background: Theme.border;
-                    }
-
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 12px;
-                        spacing: 8px;
-
-                        Text {
-                            horizontal-stretch: 1;
-                            text: "Changes are saved at once.";
-                            color: Theme.text-muted;
-                            font-size: 11px;
-                            vertical-alignment: center;
-                        }
-
-                        VerticalLayout {
-                            alignment: center;
-
-                            IconButton {
-                                height: 30px;
-                                width: 84px;
-                                text: "Close";
-                                tooltip: "Close the settings";
-                                shortcut: "Esc";
-                                clicked => { SettingsUi.close(); }
-                            }
-                        }
                     }
                 }
             }

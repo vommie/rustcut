@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Removed
+
+- Settings: the title above each page (the sidebar already marks the page) and the bar at the bottom with "Close"
+  (the window's own close button and Escape close it). The page starts at the top, beside the search field.
+
 ## [0.0.128] - 2026-12-04
 
 ### Added

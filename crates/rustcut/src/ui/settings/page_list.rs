@@ -82,14 +82,6 @@ impl SettingsBridge {
             self.models.page_scroll.push(0.0);
         }
         ui.set_page_slot(i32::try_from(slot).unwrap_or(0));
-        let title = match &shown {
-            PageRef::Fixed(page) => page.title().to_owned(),
-            PageRef::Plugin(id) => children(Page::Plugins)
-                .into_iter()
-                .find(|s| s.page == shown)
-                .map_or_else(|| id.clone(), |s| s.title),
-        };
-        ui.set_page_title(title.into());
         match shown {
             PageRef::Plugin(id) => Some(id),
             PageRef::Fixed(_) => None,
