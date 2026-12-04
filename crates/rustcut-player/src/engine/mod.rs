@@ -13,6 +13,7 @@ mod commands;
 mod events;
 mod log;
 mod options;
+mod seek_gate;
 mod video;
 
 use std::path::{Path, PathBuf};
@@ -113,14 +114,16 @@ impl Player {
         let surface = Arc::new(AtomicBool::new(false));
         let session = Session::new(options.preview_quality, options.audio);
         let command_mpv = Arc::clone(&mpv);
+        let clock = Arc::new(seek_gate::SeekClock::new());
+        let command_clock = Arc::clone(&clock);
         let commands = std::thread::Builder::new()
             .name("rustcut-mpv-commands".into())
-            .spawn(move || commands::run(&command_mpv, &rx, session))?;
+            .spawn(move || commands::run(&command_mpv, &rx, session, &command_clock))?;
         let event_tx = tx.clone();
         let event_surface = Arc::clone(&surface);
         let events = std::thread::Builder::new()
             .name("rustcut-mpv-events".into())
-            .spawn(move || events::run(&client, &on_event, &event_tx, &event_surface))?;
+            .spawn(move || events::run(&client, &on_event, &event_tx, &event_surface, &clock))?;
         tracing::info!(options = ?options, "[Player] mpv core started");
         Ok(Self {
             handle: PlayerHandle {

@@ -97,7 +97,7 @@ pub fn timing_args(file: &Path, stream_index: u32) -> Vec<OsString> {
     let mut args: Vec<OsString> = COMMON_ARGS.iter().map(OsString::from).collect();
     args.push("-select_streams".into());
     args.push(stream_index.to_string().into());
-    args.extend(["-show_entries", "packet=pts_time", "-read_intervals"].map(OsString::from));
+    args.extend(["-show_entries", "packet=pts_time,flags", "-read_intervals"].map(OsString::from));
     args.push(format!("%+{TIMING_SAMPLE_SECS}").into());
     args.push("-i".into());
     args.push(file.as_os_str().to_owned());
@@ -313,7 +313,7 @@ mod tests {
         let text: Vec<String> = timing.iter().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(
             text.join(" "),
-            "-v error -hide_banner -print_format json -select_streams 2 -show_entries packet=pts_time \
+            "-v error -hide_banner -print_format json -select_streams 2 -show_entries packet=pts_time,flags \
              -read_intervals %+10 -i /v/a.mkv"
         );
     }

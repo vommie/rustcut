@@ -140,6 +140,25 @@ struct RawPacket {
     stream_index: Option<u32>,
     #[serde_as(as = "DefaultOnError<Option<PickFirst<(_, DisplayFromStr)>>>")]
     pts_time: Option<f64>,
+    /// `K` marks a keyframe (`K__`, `K_D`, ...).
+    #[serde_as(as = "DefaultOnError")]
+    flags: Option<String>,
+}
+
+impl RawPacket {
+    fn is_keyframe(&self) -> bool {
+        self.flags.as_deref().is_some_and(|f| f.starts_with('K'))
+    }
+}
+
+/// The frame spacing and keyframe distance of `packets`.
+fn sample_timing<'a>(packets: impl Iterator<Item = &'a RawPacket> + Clone) -> Option<FrameTiming> {
+    let pts: Vec<f64> = packets.clone().filter_map(|p| p.pts_time).collect();
+    let keyframes: Vec<f64> = packets.filter(|p| p.is_keyframe()).filter_map(|p| p.pts_time).collect();
+    timing::analyze(&pts).map(|t| FrameTiming {
+        keyframe_interval_secs: timing::keyframe_interval(&keyframes, t.span_secs),
+        ..t
+    })
 }
 
 #[serde_as]
@@ -184,23 +203,16 @@ pub fn decode(json: &[u8]) -> Result<MediaInfo, DecodeError> {
     };
     if let Some((primary, _)) = info.primary_video() {
         let index = primary.index;
-        let pts: Vec<f64> = raw
-            .packets
-            .iter()
-            .filter(|p| p.stream_index == Some(index))
-            .filter_map(|p| p.pts_time)
-            .collect();
-        info.frame_timing = timing::analyze(&pts);
+        info.frame_timing = sample_timing(raw.packets.iter().filter(|p| p.stream_index == Some(index)));
     }
     Ok(info)
 }
 
-/// The frame spacing in the output of the timing sample (`-select_streams N -show_entries packet=pts_time`); `None` for
-/// output that is not JSON or holds too few timestamps.
+/// The frame spacing and keyframe distance in the output of the timing sample (`-select_streams N -show_entries
+/// packet=pts_time,flags`); `None` for output that is not JSON or holds too few timestamps.
 pub fn decode_timing(json: &[u8]) -> Option<FrameTiming> {
     let raw: RawProbe = serde_json::from_slice(json).ok()?;
-    let pts: Vec<f64> = raw.packets.iter().filter_map(|p| p.pts_time).collect();
-    timing::analyze(&pts)
+    sample_timing(raw.packets.iter())
 }
 
 fn stream(position: usize, raw: RawStream) -> Stream {

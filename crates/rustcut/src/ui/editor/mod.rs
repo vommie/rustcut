@@ -9,6 +9,7 @@
 
 mod actions;
 mod plugin_keys;
+mod scrub;
 mod section_bubbles;
 mod sections_drag;
 mod sections_input;
@@ -64,8 +65,9 @@ struct State {
     hovered: Option<SectionId>,
     /// The pointer's shape over the timeline.
     cursor: Cursor,
-    /// Where the timeline's pointer sent the player last since it was pressed (the release sends no second seek).
-    sent: Option<Timestamp>,
+    /// Where the timeline's pointer sent the player last since it was pressed, and whether exactly (the release sends
+    /// no second exact seek).
+    sent: Option<(Timestamp, bool)>,
 }
 
 pub struct Editor {
@@ -111,6 +113,8 @@ pub struct Editor {
     rows: Rc<VecModel<SectionRowView>>,
     /// Plugin command keys and whether the sections are saved (plugin API 1.2).
     extras: plugin_keys::Extras,
+    /// Fast scrubbing of a drag on the timeline.
+    scrub: scrub::ScrubDriver,
 }
 
 impl Editor {
@@ -172,6 +176,7 @@ impl Editor {
             blocks: Rc::new(VecModel::default()),
             rows: Rc::new(VecModel::default()),
             extras: plugin_keys::Extras::default(),
+            scrub: scrub::ScrubDriver::new(settings.editor.scrub_tuning()),
         });
         let tl = window.global::<Timeline<'_>>();
         tl.set_ticks(ModelRc::from(Rc::clone(&editor.ticks)));
@@ -322,7 +327,8 @@ impl Editor {
         Some((st.playhead, duration, job))
     }
 
-    /// The keymap and the seek steps changed in the Settings window: they hold from the next key press on.
+    /// The keymap, the seek steps or fast scrubbing changed in the Settings window: they hold from the next key press or
+    /// drag step on.
     pub fn apply_settings(&self, settings: &Settings) {
         let (keymap, notes) = Keymap::from_table(&settings.keymap);
         for note in &notes {
@@ -331,6 +337,7 @@ impl Editor {
         *self.keymap.borrow_mut() = keymap;
         self.seek_step.set(f64::from(settings.editor.seek_step_secs));
         self.seek_step_long.set(f64::from(settings.editor.seek_step_long_secs));
+        self.scrub.set_tuning(settings.editor.scrub_tuning());
         self.publish_menu_keys();
     }
 
@@ -352,6 +359,7 @@ impl Editor {
             // The probe's own time and length are not the source's.
             return;
         }
+        self.scrub.set_costs(view.seek_costs);
         let Ok(mut st) = self.state.try_borrow_mut() else {
             return;
         };

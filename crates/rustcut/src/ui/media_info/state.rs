@@ -359,6 +359,7 @@ mod tests {
             min_fps: 10.0,
             max_fps: 30.0,
             variable: true,
+            keyframe_interval_secs: None,
         };
         assert!(!s.timing_finished(g + 1, Some(uneven)), "stale");
         assert!(!s.timing_finished(g, None), "a failed sample changes nothing");

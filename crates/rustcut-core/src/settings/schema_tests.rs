@@ -50,6 +50,8 @@ fn a_file_of_0_0_5_without_a_keymap_still_loads() {
     assert!(value.keymap.is_empty());
     assert_eq!((value.editor.seek_step_secs, value.editor.seek_step_long_secs), (5, 60));
     assert!(!value.player.auto_play);
+    // Fast scrubbing (2026-12-04) came later: an older `[editor]` reads its defaults.
+    assert_eq!(value.editor.scrub_tuning(), crate::scrub::ScrubTuning::default());
     // Version 1 files go through the notice migration of version 2 (backed up first).
     assert!(dir.path().join("b").exists());
 }
@@ -145,6 +147,25 @@ fn user_profiles_round_trip_and_a_broken_one_is_skipped() {
 }
 
 #[test]
+fn an_unknown_scrub_sensitivity_reads_as_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = format!(
+        "version = {}\n[editor]\nfast_scrub = false\nfast_scrub_min_secs = 120\nfast_scrub_sensitivity = \"wild\"\n",
+        Settings::VERSION
+    );
+    std::fs::write(dir.path().join("config.toml"), file).unwrap();
+    let value = load::<Settings>(dir.path(), &dir.path().join("b"))
+        .unwrap()
+        .into_value();
+    assert!(!value.editor.fast_scrub);
+    assert_eq!(value.editor.fast_scrub_min_secs, 120);
+    assert_eq!(
+        value.editor.fast_scrub_sensitivity,
+        crate::scrub::ScrubSensitivity::Normal
+    );
+}
+
+#[test]
 fn sanitizing_repairs_bad_values() {
     let mut s = Settings::default();
     s.queue.workers = 0;
@@ -154,9 +175,11 @@ fn sanitizing_repairs_bad_values() {
     s.render.profiles = vec![crate::render::builtin_profiles().remove(0)];
     s.advanced.log_keep_days = 0;
     s.editor.seek_step_secs = 0;
+    s.editor.fast_scrub_min_secs = 5;
     let notes = s.sanitize();
-    assert_eq!(notes.len(), 7, "{notes:?}");
+    assert_eq!(notes.len(), 8, "{notes:?}");
     assert_eq!(s.editor.seek_step_secs, 1);
+    assert_eq!(s.editor.fast_scrub_min_secs, 10);
     assert_eq!(s.advanced.log_keep_days, 1);
     assert_eq!((s.queue.workers, s.render.nice), (1, 19));
     assert_eq!(s.render.default_profile, DEFAULT_PROFILE_ID);

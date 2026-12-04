@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use az::CheckedAs as _;
+use rustcut_core::scrub::{SeekCosts, SeekKind};
 use rustcut_core::time::Timestamp;
 use rustcut_player::{PlayerEvent, Property};
 
@@ -44,6 +45,11 @@ pub struct PlaybackState {
     /// The video stands because of a frame step (mpv pauses after it): no pause in the user's sense, so no pause
     /// symbol, until the user plays or pauses again (user review 2026-10-27).
     pub stepped: bool,
+    /// What seeks cost on this file (fast scrubbing).
+    pub seek_costs: SeekCosts,
+    /// The seek mpv just finished was an older one than `seek_target` (the player sends the newest next): its restart
+    /// keeps the target.
+    pub newer_waits: bool,
 }
 
 impl Default for PlaybackState {
@@ -64,6 +70,8 @@ impl Default for PlaybackState {
             measured: Instant::now(),
             at_end: false,
             stepped: false,
+            seek_costs: SeekCosts::default(),
+            newer_waits: false,
         }
     }
 }
@@ -92,6 +100,8 @@ pub struct PlaybackView {
     /// The faint pause symbol over the video: paused by the user, not by a frame step, not standing at the end and not
     /// in the emulated backward playback (user review 2026-10-27).
     pub pause_symbol: bool,
+    /// What seeks cost on this file, measured by the player (fast scrubbing).
+    pub seek_costs: SeekCosts,
 }
 
 impl PlaybackState {
@@ -107,6 +117,8 @@ impl PlaybackState {
         self.reverse_rate = 0;
         self.at_end = false;
         self.stepped = false;
+        self.seek_costs = SeekCosts::default();
+        self.newer_waits = false;
     }
 
     /// A frame step was sent: the pause that follows is not the user's.
@@ -152,10 +164,22 @@ impl PlaybackState {
                 self.loaded = true;
                 self.failure = None;
             }
+            PlayerEvent::SeekSettled {
+                seconds,
+                exact,
+                latency,
+            } => {
+                let kind = if *exact { SeekKind::Exact } else { SeekKind::Keyframe };
+                let latency = Timestamp::from_micros(i64::try_from(latency.as_micros()).unwrap_or(i64::MAX));
+                self.seek_costs.record(kind, latency);
+                let settled = Timestamp::from_secs_f64(seconds.max(0.0));
+                self.newer_waits = self.seek_target.is_some_and(|t| Some(t) != settled);
+            }
             PlayerEvent::PlaybackRestarted => {
-                if self.reverse_rate == 0 {
+                if self.reverse_rate == 0 && !self.newer_waits {
                     self.seek_target = None;
                 }
+                self.newer_waits = false;
             }
             PlayerEvent::PlaybackFailed { reason, detail } => {
                 self.loaded = false;
@@ -227,6 +251,7 @@ impl PlaybackState {
                 && !self.at_end
                 && !self.stepped
                 && self.reverse_rate == 0,
+            seek_costs: self.seek_costs,
         }
     }
 }
@@ -449,6 +474,35 @@ mod tests {
         assert_eq!(s.view().speed_text, "\u{25C0} 2\u{00D7}");
         s.opening(Path::new("/v/b.mkv"));
         assert_eq!((s.seek_target, s.reverse_rate), (None, 0));
+    }
+
+    #[test]
+    fn an_older_seek_settling_keeps_the_newer_target_and_costs_are_measured() {
+        let mut s = playing();
+        s.seeking(Timestamp::from_secs(10));
+        s.seeking(Timestamp::from_secs(20));
+        s.apply(&PlayerEvent::SeekSettled {
+            seconds: 10.0,
+            exact: true,
+            latency: Duration::from_millis(150),
+        });
+        s.apply(&PlayerEvent::PlaybackRestarted);
+        assert_eq!(
+            s.playhead(),
+            Timestamp::from_secs(20),
+            "the newest target waits in the player"
+        );
+        s.apply(&PlayerEvent::SeekSettled {
+            seconds: 20.0,
+            exact: false,
+            latency: Duration::from_millis(20),
+        });
+        s.apply(&PlayerEvent::PlaybackRestarted);
+        assert_eq!(s.seek_target, None);
+        let costs = s.view().seek_costs;
+        assert_eq!((costs.exact(), costs.keyframe()), (Some(0.15), Some(0.02)));
+        s.opening(Path::new("/v/b.mkv"));
+        assert_eq!(s.view().seek_costs, SeekCosts::default());
     }
 
     #[test]

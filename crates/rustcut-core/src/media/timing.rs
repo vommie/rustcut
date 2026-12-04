@@ -43,7 +43,24 @@ pub fn analyze(pts: &[f64]) -> Option<FrameTiming> {
         min_fps: 1.0 / longest,
         max_fps: 1.0 / shortest,
         variable: odd > STRAY_GAPS.max(gaps.len() / 50),
+        keyframe_interval_secs: None,
     })
+}
+
+/// The mean distance of `keyframes` (their timestamps in seconds, any order) in a sample covering `span` seconds; a
+/// single keyframe says the distance is at least the span. `None` without keyframes.
+pub fn keyframe_interval(keyframes: &[f64], span: f64) -> Option<f64> {
+    let mut sorted: Vec<f64> = keyframes.iter().copied().filter(|t| t.is_finite()).collect();
+    sorted.sort_by(f64::total_cmp);
+    sorted.dedup();
+    match (sorted.first(), sorted.last()) {
+        (Some(first), Some(last)) if sorted.len() >= 2 && last > first => {
+            let gaps = f64::from(u32::try_from(sorted.len() - 1).unwrap_or(u32::MAX));
+            Some((last - first) / gaps)
+        }
+        (Some(_), _) => Some(span).filter(|s| s.is_finite() && *s > 0.0),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -52,6 +69,20 @@ mod tests {
 
     fn even(count: usize, step: f64) -> Vec<f64> {
         (0..count).map(|i| i as f64 * step).collect()
+    }
+
+    #[test]
+    fn keyframe_distances() {
+        assert_eq!(keyframe_interval(&[], 10.0), None);
+        assert_eq!(
+            keyframe_interval(&[0.0], 9.9),
+            Some(9.9),
+            "one keyframe: at least the sample"
+        );
+        let every_two = [4.0, 0.0, 2.0, 6.0, 8.0];
+        assert!((keyframe_interval(&every_two, 9.9).unwrap_or(0.0) - 2.0).abs() < 1e-9);
+        let intra: Vec<f64> = (0..300).map(|i| f64::from(i) / 30.0).collect();
+        assert!((keyframe_interval(&intra, 9.97).unwrap_or(0.0) - 1.0 / 30.0).abs() < 1e-9);
     }
 
     #[test]

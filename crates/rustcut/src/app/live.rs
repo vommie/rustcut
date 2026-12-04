@@ -84,7 +84,13 @@ fn apply(p: &Parts, before: &Settings, after: &Settings) {
             tags.apply_look();
         }
     }
-    let steps = |s: &Settings| (s.editor.seek_step_secs, s.editor.seek_step_long_secs);
+    let steps = |s: &Settings| {
+        (
+            s.editor.seek_step_secs,
+            s.editor.seek_step_long_secs,
+            s.editor.scrub_tuning(),
+        )
+    };
     if (before.keymap != after.keymap || steps(before) != steps(after))
         && let Some(editor) = p.editor.upgrade()
     {
