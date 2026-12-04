@@ -28,8 +28,9 @@ pub struct Thresholds {
 /// A fast drag stays fast down to these shares of the thresholds (hysteresis).
 const KEEP_SPEED: f64 = 0.5;
 const KEEP_GAIN: f64 = 0.6;
-/// Below this gain keyframe seeks would show fewer pictures than exact ones.
-const NO_GAIN: f64 = 1.0;
+/// At or below this gain keyframe seeks show no more pictures than exact ones (a little above 1, so a tie, such as
+/// keyframe seeks capped at the exact seek's time, switches back).
+const NO_GAIN: f64 = 1.05;
 
 impl ScrubSensitivity {
     pub const ALL: [Self; 3] = [Self::Low, Self::Normal, Self::High];
@@ -114,12 +115,18 @@ impl SeekKind {
 pub struct SeekCosts {
     exact: Option<f64>,
     keyframe: Option<f64>,
+    /// Exact seeks measured since the last keyframe seek: keyframe seeks run only in a fast drag, so their time can be
+    /// old (measured while the thumbnails were made, the file was not cached yet) and is not believed any more after
+    /// [`STALE_AFTER`] of them.
+    keyframe_age: u32,
 }
 
 /// The weight of the newest measurement.
 const NEWEST: f64 = 0.3;
 /// A seek time above this is a stall (a disk spinning up, a network share), not the file's cost.
 const MAX_COST: f64 = 5.0;
+/// After this many exact seeks without a keyframe seek the keyframe time is guessed again (a few drags and clicks).
+const STALE_AFTER: u32 = 24;
 
 impl SeekCosts {
     /// mpv showed the picture of a seek of `kind` `latency` after it was sent.
@@ -129,8 +136,14 @@ impl SeekCosts {
             return;
         }
         let slot = match kind {
-            SeekKind::Exact => &mut self.exact,
-            SeekKind::Keyframe => &mut self.keyframe,
+            SeekKind::Exact => {
+                self.keyframe_age = self.keyframe_age.saturating_add(1);
+                &mut self.exact
+            }
+            SeekKind::Keyframe => {
+                self.keyframe_age = 0;
+                &mut self.keyframe
+            }
         };
         *slot = Some(slot.map_or(secs, |old| old + NEWEST * (secs - old)));
     }
@@ -143,5 +156,14 @@ impl SeekCosts {
     /// The keyframe seeks' time in seconds, once one was measured.
     pub const fn keyframe(&self) -> Option<f64> {
         self.keyframe
+    }
+
+    /// The keyframe seeks' time while it is recent enough to believe.
+    pub const fn recent_keyframe(&self) -> Option<f64> {
+        if self.keyframe_age > STALE_AFTER {
+            None
+        } else {
+            self.keyframe
+        }
     }
 }

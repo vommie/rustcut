@@ -222,7 +222,7 @@ impl Editor {
             if scrub {
                 self.scrub_begin(t);
             }
-            self.pointer_seek(t, SeekKind::Exact);
+            self.pointer_seek(t, SeekKind::Exact, true);
         }
         self.publish();
     }
@@ -230,8 +230,9 @@ impl Editor {
     /// A seek of the timeline's pointer: to the exact frame (as PyCutRv and mpv's `hr-seek=yes` do; a keyframe first
     /// made a press or a drag's end jump twice), except the steps of a quick scrub drag through a long video (fast
     /// scrubbing, `scrub.rs`); never twice to the same time in one press, and never a keyframe seek where an exact one
-    /// went. The player keeps one seek in flight and sends only the newest of those waiting.
-    pub(super) fn pointer_seek(&self, t: Timestamp, kind: SeekKind) {
+    /// went. The player keeps one seek in flight and sends only the newest of those waiting; `at_once` (the press, the
+    /// release, a drag that came to rest) drops the seek in flight instead, since only this picture counts now.
+    pub(super) fn pointer_seek(&self, t: Timestamp, kind: SeekKind, at_once: bool) {
         let exact = kind.is_exact();
         {
             let mut st = self.state.borrow_mut();
@@ -240,7 +241,11 @@ impl Editor {
             }
             st.sent = Some((t, exact));
         }
-        self.with_player(|p| p.seek_to(t, exact));
+        if at_once && exact {
+            self.with_player(|p| p.seek_now(t));
+        } else {
+            self.with_player(|p| p.seek_to(t, exact));
+        }
     }
 
     fn pointer_moved(self: &Rc<Self>, x: f32, area: Area, pressed: bool, shift: bool, control: bool) {
@@ -329,7 +334,7 @@ impl Editor {
             self.scrub_end();
             let last = self.state.borrow().sent.map(|(t, _)| t);
             if let Some(t) = last {
-                self.pointer_seek(t, SeekKind::Exact);
+                self.pointer_seek(t, SeekKind::Exact, true);
             }
             self.state.borrow_mut().sent = None;
         }
@@ -339,7 +344,7 @@ impl Editor {
             } else {
                 SeekKind::Exact
             };
-            self.pointer_seek(t, kind);
+            self.pointer_seek(t, kind, false);
         }
         if layout_changed {
             self.publish();
@@ -367,7 +372,8 @@ impl Editor {
         // Where the drag ended, exactly, unless the player is already there; a fast scrub ends here.
         let kind = self.scrub_end();
         if let Some(t) = target {
-            self.pointer_seek(t, kind);
+            tracing::debug!(at = %t, exact = kind.is_exact(), "[Editor] Timeline released");
+            self.pointer_seek(t, kind, true);
         }
         self.state.borrow_mut().sent = None;
         self.publish();

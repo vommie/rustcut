@@ -5,19 +5,22 @@ use std::collections::VecDeque;
 use super::facts::{ScrubTuning, SeekCosts, SeekKind, Thresholds, VideoFacts};
 use crate::time::Timestamp;
 
-/// The speed is the pointer's movement over this long (net: a hand shaking around one place is slow).
+/// The speed is the pointer's movement over this long: net to start (a hand shaking around one place is slow), the
+/// whole way to stay fast (turning back during a fast drag stays fast).
 const WINDOW: Timestamp = Timestamp::from_millis(200);
 /// A speed needs at least this much of a drag.
 const MIN_SPAN: Timestamp = Timestamp::from_millis(100);
 /// How long the opposite verdict must hold before the drag switches (to keyframes, back to exact).
 const ENTER_HOLD: Timestamp = Timestamp::from_millis(100);
 const LEAVE_HOLD: Timestamp = Timestamp::from_millis(100);
-/// Exact seeks faster than this already show 25 pictures a second: keyframes cannot help (all-intra files took 18 to
-/// 25 ms in the lab).
-const MIN_EXACT_COST: f64 = 0.04;
-/// The keyframe seeks' time before one was measured, and the least the rule believes.
+/// More pictures a second than this cannot be shown (a 60 Hz screen): exact seeks that fast need no help.
+const MAX_PICTURES: f64 = 60.0;
+/// The keyframe seeks' time before one was measured (or after the last one got old): at most this, at most half the
+/// exact seek's (long-GOP files took a fifth to a tenth in the lab), never less than the least the rule believes.
 const KEYFRAME_GUESS: f64 = 0.03;
-const MIN_KEYFRAME_COST: f64 = 0.005;
+const MIN_COST: f64 = 0.005;
+/// Keyframes this close are every frame or nearly (all-intra): a keyframe seek costs what an exact one does.
+const DENSE_KEYFRAMES: f64 = 0.1;
 
 /// What a drag's step needs to know besides the pointer.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,21 +43,21 @@ impl ScrubContext {
     }
 }
 
-/// How many times more pictures per second keyframe seeks show than exact ones at `speed` video seconds per second;
-/// `None` before an exact seek was measured.
+/// How many times more pictures per second keyframe seeks show than exact ones at `speed` video seconds per second
+/// (both at most what a screen shows); `None` before an exact seek was measured.
 pub(super) fn gain(speed: f64, facts: &VideoFacts, costs: &SeekCosts) -> Option<f64> {
-    let exact = costs.exact()?;
-    if exact < MIN_EXACT_COST {
-        return Some(0.0);
-    }
-    let keyframe = costs.keyframe().unwrap_or(KEYFRAME_GUESS).max(MIN_KEYFRAME_COST);
-    let most = 1.0 / keyframe;
-    let pictures = facts
-        .keyframe_interval
-        .map(Timestamp::as_secs_f64)
-        .filter(|g| *g > 0.0)
-        .map_or(most, |g| (speed / g).min(most));
-    Some(pictures * exact)
+    let exact = costs.exact()?.max(MIN_COST);
+    let interval = facts.keyframe_interval.map(Timestamp::as_secs_f64).filter(|g| *g > 0.0);
+    let guess = if interval.is_some_and(|g| g <= DENSE_KEYFRAMES) {
+        exact
+    } else {
+        KEYFRAME_GUESS.min(exact / 2.0)
+    };
+    // A keyframe seek never costs more than an exact one: it is the first part of it.
+    let keyframe = costs.recent_keyframe().unwrap_or(guess).min(exact).max(MIN_COST);
+    let most = (1.0 / keyframe).min(MAX_PICTURES);
+    let keyframes = interval.map_or(most, |g| (speed / g).min(most));
+    Some(keyframes / (1.0 / exact).min(MAX_PICTURES))
 }
 
 /// The verdict for one step of a drag.
@@ -119,21 +122,43 @@ impl Scrub {
         SeekKind::Exact
     }
 
-    /// The pointer's speed in video seconds per second, once the drag is long enough to tell.
+    /// The pointer's net speed in video seconds per second, once the drag is long enough to tell.
     pub fn speed(&self, now: Timestamp) -> Option<f64> {
         let last = self.samples.back()?;
-        let from = now.saturating_sub(WINDOW);
-        let reference = self
-            .samples
-            .iter()
-            .rev()
-            .find(|s| s.wall <= from)
-            .or_else(|| self.samples.front())?;
+        let (_, reference) = self.reference(now)?;
         let span = now.saturating_sub(reference.wall);
         if span < MIN_SPAN {
             return None;
         }
         Some(last.target.abs_diff(reference.target).as_secs_f64() / span.as_secs_f64())
+    }
+
+    /// The pointer's speed along its whole way (back and forth both count), once the drag is long enough to tell.
+    pub fn path_speed(&self, now: Timestamp) -> Option<f64> {
+        let (index, reference) = self.reference(now)?;
+        let span = now.saturating_sub(reference.wall);
+        if span < MIN_SPAN {
+            return None;
+        }
+        let way: i64 = self
+            .samples
+            .iter()
+            .skip(index)
+            .zip(self.samples.iter().skip(index.saturating_add(1)))
+            .map(|(a, b)| b.target.abs_diff(a.target).as_micros())
+            .fold(0_i64, i64::saturating_add);
+        Some(Timestamp::from_micros(way).as_secs_f64() / span.as_secs_f64())
+    }
+
+    /// The newest sample at least a window old (else the first) and its index: where the speed is measured from.
+    fn reference(&self, now: Timestamp) -> Option<(usize, &Sample)> {
+        let from = now.saturating_sub(WINDOW);
+        self.samples
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, s)| s.wall <= from)
+            .or_else(|| self.samples.front().map(|s| (0, s)))
     }
 
     /// The clock never goes back within a drag.
@@ -153,11 +178,10 @@ impl Scrub {
         let before = self.fast;
         if ctx.eligible() {
             let sensitivity = ctx.tuning.sensitivity;
-            let speed = self.speed(now);
             let wanted = if self.fast {
-                speed.is_none_or(|v| ctx.pays(v, sensitivity.keep()))
+                self.path_speed(now).is_none_or(|v| ctx.pays(v, sensitivity.keep()))
             } else {
-                speed.is_some_and(|v| ctx.pays(v, sensitivity.thresholds()))
+                self.speed(now).is_some_and(|v| ctx.pays(v, sensitivity.thresholds()))
             };
             if wanted == self.fast {
                 self.since = None;

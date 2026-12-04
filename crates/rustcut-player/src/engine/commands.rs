@@ -33,6 +33,11 @@ pub(crate) enum Command {
         seconds: f64,
         exact: bool,
     },
+    /// Jump to the exact frame at `seconds` now, dropping the seek in flight and the one waiting: the end of a drag on
+    /// the timeline (its picture is the one that counts; waiting for an older one cost a whole seek, a second on 4K).
+    SeekNow {
+        seconds: f64,
+    },
     FrameStep {
         back: bool,
     },
@@ -191,6 +196,7 @@ impl Session {
                 ops.push(Op::Command("cycle", vec!["pause".into()]));
                 ops
             }
+            Command::SeekNow { seconds } => self.handle(Command::Seek { seconds, exact: true }),
             Command::Seek { seconds, exact } => {
                 let mode = if exact { "absolute+exact" } else { "absolute+keyframes" };
                 vec![Op::Command(
@@ -314,8 +320,10 @@ pub(crate) fn coalesce(batch: Vec<Command>) -> Vec<Command> {
     for command in batch {
         let replaces_last = matches!(
             (out.last(), &command),
-            (Some(Command::Seek { .. }), Command::Seek { .. })
-                | (Some(Command::SetVolume(_)), Command::SetVolume(_))
+            (
+                Some(Command::Seek { .. } | Command::SeekNow { .. }),
+                Command::Seek { .. } | Command::SeekNow { .. }
+            ) | (Some(Command::SetVolume(_)), Command::SetVolume(_))
                 | (Some(Command::SetSpeed(_)), Command::SetSpeed(_))
                 | (Some(Command::SetVideoFilter(_)), Command::SetVideoFilter(_))
         );
@@ -358,6 +366,11 @@ pub(crate) fn run(mpv: &Arc<Mpv>, commands: &Receiver<Command>, mut session: Ses
                     if let Some(target) = gate.request(Target { seconds, exact }, now) {
                         send_seek(mpv, &mut session, clock, target);
                     }
+                    continue;
+                }
+                Command::SeekNow { seconds } => {
+                    let target = gate.preempt(Target { seconds, exact: true }, now);
+                    send_seek(mpv, &mut session, clock, target);
                     continue;
                 }
                 Command::SeekSettled => {

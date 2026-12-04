@@ -163,9 +163,15 @@ impl Player {
         self.command(Command::TogglePause)
     }
 
-    /// Jumps to `seconds`; `exact` = to the precise frame (otherwise the nearest keyframe, for dragging).
+    /// Jumps to `seconds`; `exact` = to the precise frame (otherwise the nearest keyframe, for dragging). While mpv
+    /// works on a seek, only the newest waits.
     pub fn seek(&self, seconds: f64, exact: bool) -> Result<(), PlayerError> {
         self.command(Command::Seek { seconds, exact })
+    }
+
+    /// Jumps to the exact frame at `seconds` at once, dropping a seek in flight (the end of a drag).
+    pub fn seek_now(&self, seconds: f64) -> Result<(), PlayerError> {
+        self.command(Command::SeekNow { seconds })
     }
 
     /// Playback speed (1 = normal; mpv keeps the pitch of the audio).
