@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.0.125] - 2026-12-04
+
 ### Added
 
 - Fast scrubbing: a quick drag on the timeline through a long video shows keyframes instead of exact frames while it
@@ -1745,7 +1747,8 @@ The first release of RustCut.
   end of playback, not a failure; a real failure of the video output still shows the error over the video.
 - FLAC audio honors the channel count and the sample rate of a profile (both were ignored).
 
-[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.123...HEAD
+[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.125...HEAD
+[0.0.125]: https://github.com/vommie/rustcut/compare/v0.0.123...v0.0.125
 [0.0.123]: https://github.com/vommie/rustcut/compare/v0.0.122...v0.0.123
 [0.0.122]: https://github.com/vommie/rustcut/compare/v0.0.121...v0.0.122
 [0.0.121]: https://github.com/vommie/rustcut/compare/v0.0.120...v0.0.121
