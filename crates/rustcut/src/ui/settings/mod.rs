@@ -525,14 +525,12 @@ impl SettingsBridge {
             Special::Plugins => 8,
         });
         if let Some(id) = sub {
-            ui.set_resettable(true);
             // A plugin's key field shows that it waits for a key (plugin API 1.2).
             ui.set_recording(plugin_keys::recording().unwrap_or_default().into());
             self.publish_cards(&[]);
             self.publish_plugin_page(window, &id, &settings);
             return;
         }
-        ui.set_resettable(!catalog::cards(page).is_empty());
         self.check_programs(page, &settings);
         let cards = view::cards(page, &settings, &self.errors.borrow(), self);
         self.publish_cards(&cards);

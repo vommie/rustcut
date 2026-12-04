@@ -9,6 +9,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Every Settings page has its own symbol in the sidebar (a plugin's page has the plugins' puzzle piece, a little
+  smaller); the rows are lower (32 px), so more pages fit.
+- Every option has its own way back to its default: an arrow at the end of its row, faded while the option is at its
+  default; its tooltip names the default ("Back to the default: 600 ms"). A click puts back only that option. Plugin
+  pages have it for every option (RustCut's switch and limits too), and Settings > Messages for every kind of message
+  (its place, desktop notification and muting).
+
+### Removed
+
+- The held button in the page header that put every option of a page back to its default; the arrows of the single
+  options replace it (as in RustPortfolio). Settings > Hotkeys keeps its held "Reset all keys" and the crop ratios
+  their held reset.
+
+### Added
+
 - A search over every setting at the top of the Settings window's sidebar (Ctrl+F; the field is ready when the
   window opens). It finds options by their name, description, card, page, choices and other words for them
   ("shortcut" finds the hotkeys, "dark mode" the colors), in any order, with small typos, and the config key typed

@@ -1,6 +1,7 @@
 // The category list of the Settings window, after RustView's crates/rustview/ui/settings_sidebar.slint (the categories
 // come from Rust), with the search over every page at its top (2026-12-04): while it runs, each page shows how many
-// results it has, and a page without any is dimmed.
+// results it has, and a page without any is dimmed. Each page has its symbol (0.0.127, like RustPortfolio's page list:
+// 32px rows, a 16px symbol, 14px for a sub-page).
 
 import { Theme } from "styles.slint";
 import { SettingsScroll } from "settings_scroll.slint";
@@ -10,6 +11,7 @@ import { SettingsSearch } from "settings_search.slint";
 
 export component SettingsCategoryItem inherits Rectangle {
     in property <string> title: "";
+    in property <IconId> icon: IconId.none;
     in property <bool> is-active: false;
     // A sub-page one level below its page (P12 block 8).
     in property <int> depth: 0;
@@ -22,7 +24,7 @@ export component SettingsCategoryItem inherits Rectangle {
     callback clicked();
     callback toggled();
 
-    height: 34px;
+    height: 32px;
     background: root.is-active ? Theme.surface-selected : (cat-touch.has-hover ? Theme.surface-hover : transparent);
     border-radius: 4px;
 
@@ -31,9 +33,28 @@ export component SettingsCategoryItem inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 12px + root.depth * 14px;
-        padding-right: root.expandable ? 2px : 12px;
-        spacing: 4px;
+        padding-left: 12px + root.depth * 16px;
+        padding-right: root.expandable ? 2px : 8px;
+        spacing: 8px;
+
+        // The symbol in a fixed 16px column, so the titles of pages and sub-pages start on one edge per level.
+        VerticalLayout {
+            alignment: center;
+            opacity: root.dimmed ? 0.45 : 1;
+
+            Rectangle {
+                width: 16px;
+                height: 16px;
+
+                AppIcon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon;
+                    size: root.depth > 0 ? 14px : 16px;
+                    color: root.is-active ? Theme.primary : Theme.text-muted;
+                }
+            }
+        }
 
         Text {
             horizontal-stretch: 1;
@@ -41,7 +62,7 @@ export component SettingsCategoryItem inherits Rectangle {
             text: root.title;
             color: root.is-active ? Theme.primary : Theme.text;
             font-weight: root.is-active ? 700 : 400;
-            font-size: root.depth > 0 ? 11px : 12px;
+            font-size: 12px;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -148,17 +169,17 @@ export component SettingsSidebar inherits Rectangle {
             list := VerticalLayout {
                 width: list-scroll.content-width;
                 padding: 8px;
-                spacing: 4px;
+                spacing: 2px;
                 alignment: start;
 
                 for cat[idx] in root.categories: SettingsCategoryItem {
                     title: cat.title;
+                    icon: cat.icon;
                     depth: cat.depth;
                     expandable: cat.expandable;
                     expanded: cat.expanded;
                     count: cat.count;
                     dimmed: cat.dimmed;
-                    height: cat.depth > 0 ? 28px : 34px;
                     is-active: root.active-category == idx;
                     clicked => { root.category-selected(idx); }
                     toggled => { root.category-toggled(idx); }

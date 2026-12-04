@@ -43,6 +43,9 @@ pub struct KindRow {
     pub muted: bool,
     /// What the last test showed ("" = not tested just now).
     pub tested: String,
+    /// Its place, desktop switch or muting differs from the default (the row's arrow), and the default place.
+    pub changed: bool,
+    pub default_place: NoticePlace,
 }
 
 /// The word for a place in the list's choice.
@@ -105,9 +108,20 @@ pub fn set_place(settings: &mut Settings, kind: Kind, place: NoticePlace) -> Res
     notices::set_place(&mut settings.notices, kind, place)
 }
 
+/// Puts `kind`'s place, desktop switch, muting and warning switch back to their defaults.
+pub fn reset_kind(settings: &mut Settings, kind: Kind) {
+    settings.notices.kinds.remove(kind.id());
+    settings.notices.muted.remove(kind.id());
+    if let Some(switch) = warning_switch(kind) {
+        let fresh = *switch(&mut WarningSettings::default());
+        *switch(&mut settings.warnings) = fresh;
+    }
+}
+
 /// The kinds that match `search`, in the catalog's order, with their group's title on the first row of each group.
 pub fn kind_rows(settings: &Settings, search: &str, tested: Option<(Kind, &str)>) -> Vec<KindRow> {
     let mut last_group = None;
+    let defaults = Settings::default();
     Kind::ALL
         .iter()
         .copied()
@@ -116,13 +130,19 @@ pub fn kind_rows(settings: &Settings, search: &str, tested: Option<(Kind, &str)>
             let info = kind.info();
             let header = (last_group != Some(info.group)).then(|| info.group.title());
             last_group = Some(info.group);
+            let now = place(settings, kind);
+            let desktop = notices::desktop_of(&settings.notices, kind);
+            let muted = settings.notices.muted.contains(info.id);
+            let default_place = place(&defaults, kind);
             KindRow {
                 kind,
                 header,
                 places: info.places,
-                place: place(settings, kind),
-                desktop: notices::desktop_of(&settings.notices, kind),
-                muted: settings.notices.muted.contains(info.id),
+                place: now,
+                desktop,
+                muted,
+                changed: now != default_place || desktop != notices::desktop_of(&defaults.notices, kind) || muted,
+                default_place,
                 tested: tested
                     .filter(|(k, _)| *k == kind)
                     .map(|(_, text)| text.to_owned())
@@ -189,6 +209,8 @@ fn view(row: &KindRow) -> MessageKindView {
         mutable: notices::can_mute(row.kind),
         muted: row.muted,
         tested: row.tested.as_str().into(),
+        changed: row.changed,
+        default_text: place_label(row.default_place).into(),
     }
 }
 
@@ -216,6 +238,9 @@ impl SettingsBridge {
                 desktop: false,
                 muted: true,
                 tested: String::new(),
+                // The Muted tab has its own way back ("Show again").
+                changed: false,
+                default_place: place(settings, kind),
             })
             .collect();
         ui.set_messages_tab(i32::from(state.messages_tab));
@@ -307,19 +332,36 @@ impl SettingsBridge {
         self.publish();
     }
 
-    /// Resets the kinds and the muted list (the page's held reset button; the cards reset by their fields).
-    pub(super) fn reset_kinds(&self) {
-        self.update(|s| {
-            s.notices.kinds.clear();
-            s.notices.muted.clear();
-            s.warnings = WarningSettings::default();
-        });
+    /// One kind back to its default place, desktop switch and showing (its row's arrow, 0.0.127).
+    pub(super) fn kind_reset(&self, id: &str) {
+        let Some(kind) = Kind::from_id(id) else { return };
+        tracing::info!(kind = id, "[Settings] Message kind back to its default");
+        self.update(|s| reset_kind(s, kind));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kind_goes_back_to_its_default_alone() {
+        let mut settings = Settings::default();
+        let kind = Kind::AskTargetExists;
+        set_place(&mut settings, kind, NoticePlace::Nothing).ok();
+        settings.notices.muted.insert(Kind::JobQueued.id().to_owned());
+        let rows = kind_rows(&settings, "", None);
+        let changed = |k: Kind| rows.iter().find(|r| r.kind == k).is_some_and(|r| r.changed);
+        assert!(changed(kind));
+        assert!(changed(Kind::JobQueued));
+        assert!(!changed(Kind::AskTargetQueued));
+        reset_kind(&mut settings, kind);
+        assert_eq!(place(&settings, kind), place(&Settings::default(), kind));
+        // The other kind keeps its change.
+        assert!(settings.notices.muted.contains(Kind::JobQueued.id()));
+        reset_kind(&mut settings, Kind::JobQueued);
+        assert_eq!(settings, Settings::default());
+    }
 
     #[test]
     fn the_search_filters_and_groups_have_one_header() {

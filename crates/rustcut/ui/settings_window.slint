@@ -1,9 +1,8 @@
 // The Settings window (M4.2), styled like RustView's (crates/rustview/ui/settings_window.slint): the categories on the
 // left, the page's cards on the right. Every change is saved at once (src/ui/settings/), so there is no Save button;
-// buttons that put options back to their defaults are held (user decision Q-Q4).
+// each option has its own way back to its default at the end of its row (0.0.127, like RustPortfolio; no page reset).
 
 import { Theme } from "styles.slint";
-import { IconId } from "icons.slint";
 import { IconButton } from "controls.slint";
 import { TooltipLayer } from "tooltip_layer.slint";
 import { SettingsSidebar } from "settings_sidebar.slint";
@@ -102,17 +101,6 @@ export component SettingsWindow inherits Window {
                             font-size: 16px;
                             font-weight: 700;
                             vertical-alignment: center;
-                        }
-
-                        if SettingsUi.resettable && !SettingsUi.searching: VerticalLayout {
-                            alignment: center;
-
-                            IconButton {
-                                icon: IconId.settings-reset;
-                                hold: true;
-                                tooltip: "Put every option of this page back to its default";
-                                clicked => { SettingsUi.reset-page(); }
-                            }
                         }
                     }
                 }

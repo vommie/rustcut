@@ -28,6 +28,54 @@ fn row(key: String, kind: i32, label: &str, help: &str) -> SettingRowView {
     }
 }
 
+/// One of RustCut's own rows of a plugin's page with its way back to the default.
+fn own_default(row: &mut SettingRowView, changed: bool, words: &str) {
+    row.resettable = true;
+    row.changed = changed;
+    row.default_text = words.into();
+}
+
+/// A plugin option's default in the words its row shows ("On", "1.5 s", a choice's label, "No key", "Empty").
+fn default_words(kind: &FieldKind, default: &Value, choices: &Choices) -> String {
+    let text = default.as_str().unwrap_or_default();
+    let empty = |placeholder: &str| {
+        if placeholder.is_empty() {
+            "Empty".to_owned()
+        } else {
+            placeholder.to_owned()
+        }
+    };
+    match kind {
+        FieldKind::Switch { .. } => if default.as_bool().unwrap_or_default() {
+            "On"
+        } else {
+            "Off"
+        }
+        .to_owned(),
+        FieldKind::Number { decimals, unit, .. } => {
+            let n = number_text(default, *decimals);
+            if unit.is_empty() { n } else { format!("{n} {unit}") }
+        }
+        FieldKind::Choice { options, .. } => options
+            .iter()
+            .find(|o| o.value == text)
+            .map(|o| o.label.clone())
+            .unwrap_or_default(),
+        FieldKind::Text { placeholder, .. } | FieldKind::Path { placeholder, .. } if text.is_empty() => {
+            empty(placeholder)
+        }
+        FieldKind::Text { .. } | FieldKind::Path { .. } => text.to_owned(),
+        FieldKind::Key { .. } => {
+            crate::ui::keymap::Chord::parse(text).map_or_else(|_| "No key".to_owned(), |c| c.label())
+        }
+        kind @ (FieldKind::Target | FieldKind::Tag | FieldKind::Rating { .. }) => {
+            let (items, index) = choices.items(kind, default);
+            items.get(index).cloned().unwrap_or_default()
+        }
+        FieldKind::Table { .. } => String::new(),
+    }
+}
+
 fn texts(items: &[String]) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(
         items.iter().map(|i| SharedString::from(i.as_str())).collect::<Vec<_>>(),
@@ -88,6 +136,7 @@ impl SettingsBridge {
         let mut cards = vec![Self::host_card(&info, &entry)];
         if let Some(manifest) = info.manifest.as_deref() {
             let values = values::effective(manifest, &entry.values);
+            let defaults = values::defaults(manifest);
             let choices = self.plugin_choices(settings);
             let issues = self.plugin_pages.issues.borrow().get(id).cloned().unwrap_or_default();
             cards.extend(manifest.cards.iter().map(|card| {
@@ -97,7 +146,7 @@ impl SettingsBridge {
                     blocks: ModelRc::new(VecModel::from(
                         card.fields
                             .iter()
-                            .map(|field| field_block(id, field, &values, &choices, &issues))
+                            .map(|field| field_block(id, field, &values, &defaults, &choices, &issues))
                             .collect::<Vec<_>>(),
                     )),
                 }
@@ -121,6 +170,7 @@ impl SettingsBridge {
             .map(|(label, value)| format!("{label}: {value}"))
             .collect::<Vec<_>>()
             .join("\n");
+        let fresh = PluginEntry::default();
         let mut enabled = row(
             PluginKey::text(id, "#enabled"),
             0,
@@ -128,6 +178,11 @@ impl SettingsBridge {
             "Off: it gets no events; its settings stay.",
         );
         enabled.checked = entry.enabled;
+        own_default(
+            &mut enabled,
+            entry.enabled != fresh.enabled,
+            if fresh.enabled { "On" } else { "Off" },
+        );
         let mut time = row(
             PluginKey::text(id, "#time"),
             2,
@@ -136,6 +191,11 @@ impl SettingsBridge {
         );
         time.text = entry.time_limit_ms.to_string().into();
         time.suffix = "ms".into();
+        own_default(
+            &mut time,
+            entry.time_limit_ms != fresh.time_limit_ms,
+            &format!("{} ms", fresh.time_limit_ms),
+        );
         let mut memory = row(
             PluginKey::text(id, "#memory"),
             2,
@@ -144,6 +204,11 @@ impl SettingsBridge {
         );
         memory.text = entry.memory_mb.to_string().into();
         memory.suffix = "MB".into();
+        own_default(
+            &mut memory,
+            entry.memory_mb != fresh.memory_mb,
+            &format!("{} MB", fresh.memory_mb),
+        );
         let dev = info.source == Source::Development;
         let blocks = vec![
             block(enabled),
@@ -199,6 +264,7 @@ fn field_block(
     id: &str,
     field: &Field,
     values: &Map<String, Value>,
+    defaults: &Map<String, Value>,
     choices: &Choices,
     issues: &[Issue],
 ) -> PluginBlockView {
@@ -335,6 +401,11 @@ fn field_block(
         }
         FieldKind::Table { .. } => {}
     }
+    // Back to the manifest's default (the row's arrow, 0.0.127).
+    let default = defaults.get(&field.key).cloned().unwrap_or(Value::Null);
+    r.resettable = true;
+    r.changed = value != default;
+    r.default_text = default_words(&field.kind, &default, choices).into();
     let (mut issue, mut level) = found(issues, &field.key, None);
     // A key another action or plugin command has stays unbound until the user records another (Q-NF1).
     if matches!(field.kind, FieldKind::Key { .. })
