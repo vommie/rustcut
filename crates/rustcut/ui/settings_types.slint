@@ -37,6 +37,10 @@ export struct SettingRowView {
     // 3 problem; the words go under the description.
     status: int,
     status-text: string,
+    // The option can go back to its default (not buttons), it differs from it now, and the default in words.
+    resettable: bool,
+    changed: bool,
+    default-text: string,
 }
 
 export struct SettingCardView {
@@ -115,6 +119,9 @@ export struct MessageKindView {
     place-index: int,
     // Critical: always at its place, never muted.
     locked: bool,
+    // Its place, desktop switch or muting differs from the default, and the default in words.
+    changed: bool,
+    default-text: string,
     desktop: bool,
     // A desktop notification makes sense (not for a bubble at an input).
     desktop-allowed: bool,
@@ -129,6 +136,8 @@ export struct MessageKindView {
 // sub-pages has a chevron at its right end that folds them in and out.
 export struct SettingsPageItem {
     title: string,
+    // The page's symbol (a plugin's page: the plugins' symbol).
+    icon: IconId,
     depth: int,
     expandable: bool,
     expanded: bool,
@@ -169,8 +178,6 @@ export global SettingsUi {
     // 0 none, 1 target folders (`FolderTreeUi`, above the cards), 2 render profiles, 3 hotkeys, 4 About, 5 Messages, 6 crop ratios (Filters), 7 Diagnostics, 8 plugins (the list), 9 one plugin's page (`PluginsUi`).
     in property <int> special;
     in property <[SettingCardView]> cards;
-    // The page has generic options that can go back to their defaults.
-    in property <bool> resettable;
     // config.toml is from a newer RustCut or unreadable: changes hold until quit.
     in property <string> read-only-note;
 
@@ -198,7 +205,8 @@ export global SettingsUi {
     callback select-page(int);
     // The chevron of a page with sub-pages.
     callback toggle-page(int);
-    callback reset-page();
+    // One option back to its default (the row's arrow, 0.0.127).
+    callback reset-option(/* key */ string);
     callback toggle(/* key */ string);
     // The pointer came to or left a row (the folder wheel's preview plays its effects).
     callback row-hover(/* key */ string, bool);
@@ -296,6 +304,8 @@ export global SettingsUi {
     callback kind-desktop(/* kind id */ string);
     callback kind-mute(/* kind id */ string);
     callback kind-test(/* kind id */ string);
+    // The kind back to its default place, desktop switch and showing (its row's arrow, 0.0.127).
+    callback kind-reset(/* kind id */ string);
 
     // About.
     in property <string> app-name;

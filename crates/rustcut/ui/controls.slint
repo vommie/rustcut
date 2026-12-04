@@ -276,3 +276,29 @@ export component Switch inherits Rectangle {
         animate x { duration: 120ms; easing: ease-in-out; }
     }
 }
+
+/// Puts one option back to its default (0.0.127, like RustPortfolio's: the last column of a settings row). It is always
+/// there, so the column never shifts; at the default it is faded and does nothing. The tooltip names the default. A
+/// click acts at once (an option is changed back as easily as it was changed).
+export component ResetArrow inherits Rectangle {
+    in property <bool> changed;
+    // The default in words ("600 ms", "On", "Empty").
+    in property <string> default-text;
+    callback reset();
+
+    width: 26px;
+    height: 24px;
+
+    IconButton {
+        width: 26px;
+        height: 24px;
+        icon: IconId.option-reset;
+        icon-size: IconSize.sm;
+        enabled: root.changed;
+        opacity: root.changed ? 1 : 0.35;
+        tooltip: root.changed
+            ? (root.default-text == "" ? "Back to the default" : "Back to the default: " + root.default-text)
+            : (root.default-text == "" ? "At its default" : "At its default: " + root.default-text);
+        clicked => { root.reset(); }
+    }
+}

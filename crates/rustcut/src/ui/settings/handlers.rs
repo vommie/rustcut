@@ -9,7 +9,6 @@ use slint::ComponentHandle as _;
 
 use super::field::{Edit, Kind, Value};
 use super::hotkeys::{self, Recorded};
-use super::page::Page;
 use super::{SettingsBridge, catalog, hotkey_view};
 use crate::ui::color_picker::{self, PickerRequest};
 use crate::ui::keymap::{Action, Chord, KeyPress, Keymap};
@@ -25,39 +24,22 @@ impl SettingsBridge {
         }
     }
 
-    /// Every generic option of the page back to its default (the held button in the header).
-    pub(super) fn reset_page(&self) {
-        if let Some(super::pages::PageRef::Plugin(id)) = self.sub.borrow().clone() {
-            self.reset_plugin(&id);
+    /// One option back to its default (the arrow at the end of its row, 0.0.127): a catalog option or a plugin's.
+    pub(super) fn reset_option(&self, key: &str) {
+        if let Some(plugin) = super::plugins::PluginKey::parse(key) {
+            self.reset_plugin_option(&plugin);
             return;
         }
-        let page = self.page.get();
-        if page == Page::Hotkeys {
-            self.reset_hotkeys();
+        let Some(field) = catalog::field(key) else {
+            tracing::warn!(key, "[Settings] Reset of an unknown option");
             return;
+        };
+        let mut done = false;
+        self.update(|s| done = field.reset(s));
+        if self.errors.borrow_mut().remove(key).is_some() {
+            notices::clear(&bubble_key(key));
         }
-        let cards = catalog::cards(page);
-        self.update(|s| {
-            for field in cards.iter().flat_map(|c| c.fields) {
-                field.reset(s);
-            }
-        });
-        if page == Page::Messages {
-            self.reset_kinds();
-        }
-        if page == Page::Filters {
-            self.update(|s| {
-                s.filters.crop_ratios = rustcut_core::edit::DEFAULT_RATIOS
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect();
-            });
-        }
-        let refused: Vec<String> = std::mem::take(&mut *self.errors.borrow_mut()).into_keys().collect();
-        for key in refused {
-            notices::clear(&bubble_key(&key));
-        }
-        tracing::info!(page = page.id(), "[Settings] Page reset to its defaults");
+        tracing::info!(key, done, "[Settings] Option back to its default");
         self.publish();
     }
 

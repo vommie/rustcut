@@ -271,7 +271,7 @@ filter_orientation = { tabler = "rotate-clockwise", doc = "Job card: the Orienta
 filter_resize = { tabler = "arrows-diagonal", doc = "Job card: the Resize filter is on" }
 
 # --- Settings window -----------------------------------------------------------------------------------------------
-settings_reset = { tabler = "restore", doc = "Put the options of a settings page back to their defaults" }
+settings_reset = { tabler = "restore", doc = "Put every key of Settings > Hotkeys back to its default" }
 browse = { tabler = "folder-open", doc = "Pick a file or a folder with the file dialog" }
 hotkey_add = { tabler = "keyboard", doc = "Press a new key for the action" }
 profile_default = { tabler = "star", doc = "The profile new jobs start with (outline: make it so)" }
@@ -322,3 +322,24 @@ plugin_dev = { tabler = "flask", doc = "A development folder of a plugin" }
 plugin_update = { tabler = "circle-arrow-up", doc = "A newer version of a plugin is available" }
 settings_export = { tabler = "file-download", doc = "Save a plugin's settings to a file" }
 settings_import = { tabler = "file-upload", doc = "Read a plugin's settings from a file" }
+
+# The Settings window's pages (0.0.127, like RustPortfolio's page list: one symbol per page).
+page_general = { tabler = "settings", doc = "Settings > General" }
+page_player = { tabler = "player-play", doc = "Settings > Player" }
+page_editor = { tabler = "scissors", doc = "Settings > Editor & Sections" }
+page_filters = { tabler = "adjustments", doc = "Settings > Filters" }
+page_export = { tabler = "file-export", doc = "Settings > Export & Naming" }
+page_folders = { tabler = "folders", doc = "Settings > Target Folders" }
+page_profiles = { tabler = "file-settings", doc = "Settings > Render Profiles" }
+page_queue = { tabler = "list-details", doc = "Settings > Queue" }
+page_rustview = { tabler = "tags", doc = "Settings > RustView" }
+page_messages = { tabler = "bell", doc = "Settings > Messages" }
+page_dialogs = { tabler = "message-question", doc = "Settings > Dialogs" }
+page_hotkeys = { tabler = "keyboard", doc = "Settings > Hotkeys" }
+page_desktop = { tabler = "device-desktop", doc = "Settings > Desktop Integration" }
+page_appearance = { tabler = "palette", doc = "Settings > Appearance" }
+page_advanced = { tabler = "terminal-2", doc = "Settings > Advanced & Logs" }
+page_plugins = { tabler = "puzzle", doc = "Settings > Plugins and each plugin's page" }
+page_diagnostics = { tabler = "stethoscope", doc = "Settings > Diagnostics" }
+page_about = { tabler = "info-circle", doc = "Settings > About" }
+option_reset = { tabler = "restore", doc = "Put one option back to its default (Settings rows)" }

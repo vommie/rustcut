@@ -55,6 +55,7 @@ impl SettingsBridge {
                 let count = self.search_count(row);
                 SettingsPageItem {
                     title: SharedString::from(row.title.as_str()),
+                    icon: row.page.page().icon().to_slint(),
                     depth: i32::from(row.depth),
                     expandable: row.expandable,
                     expanded: row.expanded,

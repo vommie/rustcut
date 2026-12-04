@@ -35,6 +35,9 @@ pub(super) fn row_view(r: &view::RowView) -> SettingRowView {
         icon: r.icon.map_or(crate::IconId::None, crate::icons::Icon::to_slint),
         status: r.status.index(),
         status_text: r.status.text().into(),
+        resettable: r.resettable,
+        changed: r.changed,
+        default_text: r.default_text.as_str().into(),
     }
 }
 

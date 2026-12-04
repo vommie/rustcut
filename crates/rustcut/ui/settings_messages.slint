@@ -8,7 +8,7 @@ import { JumpFlash } from "jump.slint";
 import { TabStrip } from "tabs.slint";
 import { Theme } from "styles.slint";
 import { AppIcon, IconId, IconSize } from "icons.slint";
-import { ChoiceButton, IconButton, Switch } from "controls.slint";
+import { ChoiceButton, IconButton, ResetArrow, Switch } from "controls.slint";
 import { TooltipHost } from "tooltip.slint";
 import { SettingsCard } from "settings_card.slint";
 import { SettingsRow } from "settings_row.slint";
@@ -214,6 +214,17 @@ component KindRow inherits VerticalLayout {
 
             if !root.muted-list && !root.kind.mutable: Rectangle {
                 width: 26px;
+            }
+
+            // Back to the kind's default place, desktop switch and showing (0.0.127, the rows' last column).
+            if !root.muted-list: VerticalLayout {
+                alignment: center;
+
+                ResetArrow {
+                    changed: root.kind.changed;
+                    default-text: root.kind.default-text;
+                    reset => { SettingsUi.kind-reset(root.kind.id); }
+                }
             }
 
             if root.muted-list: VerticalLayout {

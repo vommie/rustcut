@@ -24,7 +24,7 @@ pub(super) fn connect(this: &Weak<SettingsBridge>, window: &SettingsWindow) {
     let t = this.clone();
     ui.on_toggle_page(move |i| with(&t, |b| index(i).map(|i| b.toggle_row(i)).unwrap_or_default()));
     let t = this.clone();
-    ui.on_reset_page(move || with(&t, SettingsBridge::reset_page));
+    ui.on_reset_option(move |key| with(&t, |b| b.reset_option(&key)));
     let t = this.clone();
     ui.on_close(move || with(&t, SettingsBridge::close));
 
@@ -120,4 +120,6 @@ pub(super) fn connect(this: &Weak<SettingsBridge>, window: &SettingsWindow) {
     ui.on_kind_mute(move |id| with(&t, |b| b.kind_mute(&id)));
     let t = this.clone();
     ui.on_kind_test(move |id| with(&t, |b| b.kind_test(&id)));
+    let t = this.clone();
+    ui.on_kind_reset(move |id| with(&t, |b| b.kind_reset(&id)));
 }

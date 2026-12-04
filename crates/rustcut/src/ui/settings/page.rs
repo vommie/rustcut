@@ -112,6 +112,31 @@ impl Page {
         }
     }
 
+    /// The page's symbol in the sidebar (0.0.127).
+    pub const fn icon(self) -> crate::icons::Icon {
+        use crate::icons::Icon;
+        match self {
+            Self::General => Icon::PageGeneral,
+            Self::Player => Icon::PagePlayer,
+            Self::Editor => Icon::PageEditor,
+            Self::Filters => Icon::PageFilters,
+            Self::Export => Icon::PageExport,
+            Self::Folders => Icon::PageFolders,
+            Self::Profiles => Icon::PageProfiles,
+            Self::Queue => Icon::PageQueue,
+            Self::RustView => Icon::PageRustview,
+            Self::Messages => Icon::PageMessages,
+            Self::Dialogs => Icon::PageDialogs,
+            Self::Hotkeys => Icon::PageHotkeys,
+            Self::Desktop => Icon::PageDesktop,
+            Self::Appearance => Icon::PageAppearance,
+            Self::Advanced => Icon::PageAdvanced,
+            Self::Plugins => Icon::PagePlugins,
+            Self::Diagnostics => Icon::PageDiagnostics,
+            Self::About => Icon::PageAbout,
+        }
+    }
+
     /// The page with `id`; an unknown id (a later version's page) is `None`.
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|p| p.id() == id)
@@ -143,6 +168,14 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_page_has_its_own_symbol() {
+        let mut seen = std::collections::HashSet::new();
+        for page in Page::ALL {
+            assert!(seen.insert(page.icon()), "{} shares its symbol", page.id());
+        }
+    }
 
     #[test]
     fn ids_round_trip_and_unknown_ids_are_none() {

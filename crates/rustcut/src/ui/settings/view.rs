@@ -51,6 +51,10 @@ pub struct RowView {
     pub item_icons: Vec<Icon>,
     /// Whether the program or connection of the row works (a symbol beside the control, words under the row).
     pub status: RowStatus,
+    /// The option has a default to go back to (buttons have none), it differs from it now, and the default in words.
+    pub resettable: bool,
+    pub changed: bool,
+    pub default_text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,13 +77,20 @@ pub trait Context {
 
 /// The cards of `page` with the values of `settings`; `errors` are the refused texts by key.
 pub fn cards(page: Page, settings: &Settings, errors: &BTreeMap<String, String>, ctx: &dyn Context) -> Vec<CardView> {
+    let defaults = Settings::default();
     catalog::cards(page)
         .iter()
-        .map(|card| card_view(card, settings, errors, ctx))
+        .map(|card| card_view(card, settings, &defaults, errors, ctx))
         .collect()
 }
 
-fn card_view(card: &Card, settings: &Settings, errors: &BTreeMap<String, String>, ctx: &dyn Context) -> CardView {
+fn card_view(
+    card: &Card,
+    settings: &Settings,
+    defaults: &Settings,
+    errors: &BTreeMap<String, String>,
+    ctx: &dyn Context,
+) -> CardView {
     let mut description = card.description.to_owned();
     if card.fields.iter().any(|f| f.key == "export.name_template")
         && let Some(example) = catalog::template_example(&settings.export.name_template)
@@ -89,13 +100,25 @@ fn card_view(card: &Card, settings: &Settings, errors: &BTreeMap<String, String>
     CardView {
         title: card.title,
         description,
-        rows: card.fields.iter().map(|f| row(f, settings, errors, ctx)).collect(),
+        rows: card
+            .fields
+            .iter()
+            .map(|f| row(f, settings, defaults, errors, ctx))
+            .collect(),
     }
 }
 
-/// One row.
-pub fn row(field: &Field, settings: &Settings, errors: &BTreeMap<String, String>, ctx: &dyn Context) -> RowView {
+/// One row; `defaults` = `Settings::default()` (made once per page).
+pub fn row(
+    field: &Field,
+    settings: &Settings,
+    defaults: &Settings,
+    errors: &BTreeMap<String, String>,
+    ctx: &dyn Context,
+) -> RowView {
     let value = (field.get)(settings);
+    let default = (field.get)(defaults);
+    let resettable = !matches!(default, Value::None);
     let mut description = field.help.to_owned();
     if matches!(field.kind, Kind::Button(_))
         && let Some(text) = ctx.button_text(field.key)
@@ -123,6 +146,7 @@ pub fn row(field: &Field, settings: &Settings, errors: &BTreeMap<String, String>
         Kind::Button(text) => (RowKind::Button, Vec::new(), "", text),
         Kind::Color => (RowKind::Color, Vec::new(), "", ""),
     };
+    let changed = resettable && value != default;
     let (checked, index, text) = match value {
         Value::Bool(b) => (b, 0, String::new()),
         Value::Index(i) => (false, i, String::new()),
@@ -156,6 +180,57 @@ pub fn row(field: &Field, settings: &Settings, errors: &BTreeMap<String, String>
             Vec::new()
         },
         status: ctx.status(field.key),
+        resettable,
+        changed,
+        default_text: default_words(field, &default),
+    }
+}
+
+/// The longest default the tooltip names whole; a longer one is cut with "...".
+const DEFAULT_WORDS_MAX: usize = 60;
+
+/// `value` (a default) in the words its row shows: "On", "Dark", "600 ms", a text, or the field's placeholder ("No
+/// limit") or "Empty" for an empty text.
+pub fn default_words(field: &Field, value: &Value) -> String {
+    let with_unit = |text: String, unit: &str| {
+        if unit.is_empty() {
+            text
+        } else {
+            format!("{text} {unit}")
+        }
+    };
+    let empty = |placeholder: &str| {
+        if placeholder.is_empty() {
+            "Empty".to_owned()
+        } else {
+            placeholder.to_owned()
+        }
+    };
+    let words = match (field.kind, value) {
+        (Kind::Switch, Value::Bool(on)) => if *on { "On" } else { "Off" }.to_owned(),
+        (Kind::Choice(items), Value::Index(i)) => items.get(*i).map(|s| (*s).to_owned()).unwrap_or_default(),
+        (Kind::Number { unit, tenths, .. }, Value::Number(n)) => with_unit(
+            if tenths {
+                super::field::tenths_text(*n)
+            } else {
+                n.to_string()
+            },
+            unit,
+        ),
+        (Kind::Amount { placeholder, .. }, Value::Text(t)) if t.trim().is_empty() => empty(placeholder),
+        (Kind::Amount { unit, .. }, Value::Text(t)) => with_unit(t.clone(), unit),
+        (Kind::Text { placeholder, .. } | Kind::Path { placeholder, .. }, Value::Text(t)) if t.is_empty() => {
+            empty(placeholder)
+        }
+        (_, Value::Text(t)) if t.is_empty() => empty(""),
+        (_, Value::Text(t)) => t.clone(),
+        _ => String::new(),
+    };
+    if words.chars().count() > DEFAULT_WORDS_MAX {
+        let cut: String = words.chars().take(DEFAULT_WORDS_MAX - 3).collect();
+        format!("{}...", cut.trim_end())
+    } else {
+        words
     }
 }
 
@@ -188,7 +263,7 @@ mod tests {
         );
         // Every option applies while RustCut runs now; one that could not would say so.
         let later = (*catalog::field("queue.workers").unwrap()).next_start();
-        let note = row(&later, &settings, &errors, &Paths).description;
+        let note = row(&later, &settings, &Settings::default(), &errors, &Paths).description;
         assert!(note.ends_with("Applies at the next start."), "{note}");
         assert!(!workers.description.contains("next start"));
         let countdown = queue.get(1).and_then(|c| c.rows.get(1)).unwrap();
@@ -212,5 +287,50 @@ mod tests {
         );
         let export = cards(Page::Export, &settings, &errors, &Paths);
         assert!(export.first().unwrap().description.ends_with("Now: \"Holiday - 01\"."));
+    }
+
+    #[test]
+    fn every_option_names_its_default_and_is_unchanged_at_first() {
+        let fresh = Settings::default();
+        let errors = BTreeMap::new();
+        let mut rows = 0;
+        for page in Page::ALL {
+            for card in cards(page, &fresh, &errors, &Paths) {
+                for r in card.rows {
+                    assert_eq!(r.resettable, r.kind != RowKind::Button, "{}", r.key);
+                    assert!(!r.changed, "{} differs from its default in fresh settings", r.key);
+                    if r.resettable {
+                        assert!(!r.default_text.is_empty(), "{} names no default", r.key);
+                        assert!(r.default_text.chars().count() <= DEFAULT_WORDS_MAX, "{}", r.key);
+                        rows += 1;
+                    }
+                }
+            }
+        }
+        assert!(rows > 150, "only {rows} rows");
+    }
+
+    #[test]
+    fn a_changed_option_shows_its_arrow_until_it_is_reset() {
+        let errors = BTreeMap::new();
+        let mut settings = Settings::default();
+        settings.appearance.tooltip_delay_ms = 900;
+        let delay = |s: &Settings| {
+            cards(Page::Appearance, s, &errors, &Paths)
+                .into_iter()
+                .flat_map(|c| c.rows)
+                .find(|r| r.key == "appearance.tooltip_delay_ms")
+        };
+        let row = delay(&settings);
+        assert!(row.as_ref().is_some_and(|r| r.changed), "{row:?}");
+        assert_eq!(row.map(|r| r.default_text).as_deref(), Some("600 ms"));
+        let theme = cards(Page::Appearance, &settings, &errors, &Paths)
+            .into_iter()
+            .flat_map(|c| c.rows)
+            .find(|r| r.key == "appearance.theme");
+        assert_eq!(theme.map(|r| r.default_text).as_deref(), Some("System"));
+        let field = catalog::field("appearance.tooltip_delay_ms");
+        assert!(field.is_some_and(|f| f.reset(&mut settings)));
+        assert!(delay(&settings).is_some_and(|r| !r.changed));
     }
 }

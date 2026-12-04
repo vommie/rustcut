@@ -195,11 +195,24 @@ impl SettingsBridge {
         }
     }
 
-    /// Every setting of a plugin back to its default (the page header's held button); its switch and limits stay.
-    pub(in crate::ui::settings) fn reset_plugin(&self, id: &str) {
-        let id = id.to_owned();
-        tracing::info!("[Plugins] {id}: settings back to their defaults");
-        self.update(|s| s.plugins.entries.entry(id).or_default().values = Map::new());
+    /// One option of a plugin's page back to its default (its row's arrow, 0.0.127): RustCut's switch and limits go
+    /// back to theirs, a manifest option to the manifest's default (its stored value is dropped).
+    pub(in crate::ui::settings) fn reset_plugin_option(&self, key: &PluginKey) {
+        let id = key.id.clone();
+        let field = key.field.clone();
+        tracing::info!("[Plugins] {id}: {field} back to its default");
+        self.update(|s| {
+            let fresh = rustcut_core::settings::PluginEntry::default();
+            let entry = s.plugins.entries.entry(id).or_default();
+            match field.as_str() {
+                "#enabled" => entry.enabled = fresh.enabled,
+                "#time" => entry.time_limit_ms = fresh.time_limit_ms,
+                "#memory" => entry.memory_mb = fresh.memory_mb,
+                _ => {
+                    entry.values.remove(&field);
+                }
+            }
+        });
     }
 
     /// The browse button of a path option (`cell` = a table's row and column).
