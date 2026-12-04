@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Tag & Rate: "Clear the tags and the rating" under the history acts on a click; it no longer has to be held.
 - Dragging on the timeline shows pictures while it moves: RustCut sends the player one seek at a time and keeps only
   the newest target while mpv works on the last one. Before, every pointer move canceled the seek in progress, so a
   drag over a long video often showed no picture until the release.

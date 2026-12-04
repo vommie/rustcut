@@ -175,9 +175,9 @@ component TagToolbar inherits HorizontalLayout {
         clicked => { TagRate.apply-last-tags(); }
     }
 
+    // A click clears at once, unlike the other destructive buttons (user request 2026-12-04).
     IconButton {
         icon: IconId.tags-clear;
-        hold: true;
         enabled: TagRate.can-clear;
         tooltip: "Clear the tags and the rating (locked tags stay)";
         clicked => { TagRate.clear(); }
