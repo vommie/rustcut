@@ -131,12 +131,12 @@ export component SettingsSidebar inherits Rectangle {
     VerticalLayout {
         width: parent.width - 1px;
 
-        // The search over every page: at the top, as wide as the page rows, centered on the page header's line
-        // (the header is 48px high).
+        // The search over every page: at the top, as wide as the page rows, its top on the line of the page's first
+        // card (the page's padding).
         VerticalLayout {
             padding-left: 8px;
             padding-right: 8px;
-            padding-top: 11px;
+            padding-top: 16px;
             padding-bottom: 3px;
             spacing: 4px;
 
