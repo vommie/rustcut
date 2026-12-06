@@ -272,6 +272,7 @@ THIS SOFTWARE.
 - Copyright (c) 2014 Sean McArthur
 - Copyright (c) 2014 The rusqlite developers
 - Copyright (c) 2014 The Rust Project Developers
+- Copyright (c) 2014 Y. T. CHUNG
 - Copyright (c) 2014-2019 Geoffroy Couprie
 - Copyright (c) 2014-2020 Optimal Computing (NZ) Ltd
 - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
@@ -345,6 +346,7 @@ THIS SOFTWARE.
 - Copyright (c) 2018 Raph Levien
 - Copyright (c) 2018 Reizner Evgeniy
 - Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
+- Copyright (c) 2018 sgodwincs
 - Copyright (c) 2018 The pin-utils authors
 - Copyright (c) 2018 The Servo Project Developers
 - Copyright (c) 2018 Tom Kaitchuck
@@ -398,6 +400,7 @@ THIS SOFTWARE.
 - Copyright (c) 2022 Arthur Silva
 - Copyright (c) 2022 Bartłomiej Maryńczak
 - Copyright (c) 2022 Ivan Smirnov
+- Copyright (c) 2022 Scott Godwin
 - Copyright (c) 2022 Tait Hoyem <tait@tait.tech>
 - Copyright (c) 2022 The Arboard contributors
 - Copyright (c) 2022 The critical-section authors
@@ -432,6 +435,7 @@ THIS SOFTWARE.
 - Copyright 2015 Google Inc. All rights reserved.
 - Copyright 2016 Nika Layzell
 - Copyright 2017 the Resvg Authors
+- Copyright 2017-2023 Eira Fransham.
 - Copyright 2018 Developers of the Rand project
 - Copyright 2019 Artúr Barnabás Kovács
 - Copyright 2019 as-raw-xcb-connection Contributers

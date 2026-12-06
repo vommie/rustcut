@@ -805,10 +805,13 @@ fn run(cli: &Cli, log: &logging::LogControl) -> Result<Outcome, AppError> {
     }
     // Not `main.run()`: the event loop has to go on while the window is hidden in the tray; the quit path ends it.
     main.show()?;
-    window::place(&main, &loaded.ui_state.window, runtime.handle());
+    let main_place = window::place(&main, &loaded.ui_state.window, runtime.handle());
     let _maximize = window::keep_maximized(&main, &loaded.ui_state.window);
     slint::run_event_loop_until_quit()?;
     let _ = main.hide();
+    if let Some(place) = main_place {
+        place.finish();
+    }
 
     // The single quit path: save what the user arranged, then stop the services.
     let mut ui_state = loaded.ui_state.clone();

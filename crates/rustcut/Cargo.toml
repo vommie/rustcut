@@ -56,6 +56,7 @@ serde_json.workspace = true
 toml.workspace = true
 tracing-appender.workspace = true
 rfd.workspace = true
+rust-ini.workspace = true
 interprocess.workspace = true
 fnv.workspace = true
 directories.workspace = true

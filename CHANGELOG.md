@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.0.132] - 2026-12-06
+
+### Fixed
+
+- On Wayland a RustCut that was maximized when it quit opens maximized again, filling the screen, instead of shifted
+  off the screen. Its first restore puts the window back where it was before it was maximized.
+- On Wayland the main window opens right where it was last, without being moved after it appears: RustCut keeps the
+  place in a KWin window rule ("Apply initially", in `~/.config/kwinrulesrc`; the other rules stay as they are, and a
+  copy of the file is kept once as `kwinrulesrc.rustcut-backup`).
+
 ## [0.0.131] - 2026-12-06
 
 ### Added
@@ -1833,7 +1843,8 @@ The first release of RustCut.
   end of playback, not a failure; a real failure of the video output still shows the error over the video.
 - FLAC audio honors the channel count and the sample rate of a profile (both were ignored).
 
-[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.131...HEAD
+[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.132...HEAD
+[0.0.132]: https://github.com/vommie/rustcut/compare/v0.0.131...v0.0.132
 [0.0.131]: https://github.com/vommie/rustcut/compare/v0.0.129...v0.0.131
 [0.0.129]: https://github.com/vommie/rustcut/compare/v0.0.128...v0.0.129
 [0.0.128]: https://github.com/vommie/rustcut/compare/v0.0.125...v0.0.128

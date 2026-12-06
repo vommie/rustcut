@@ -60,6 +60,11 @@ impl QuitPath {
 
     fn capture(&self, main: &MainWindow) {
         window::capture(main, &mut self.geometry.borrow_mut(), &self.runtime);
+        // Native Wayland: the next start opens the window there (KWin's rule; nothing on X11).
+        let geometry = self.geometry.borrow();
+        if let (Some(x), Some(y)) = (geometry.x, geometry.y) {
+            crate::desktop::kwin::remember_main(&self.runtime, (x, y));
+        }
         self.captured.set(true);
     }
 

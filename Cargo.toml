@@ -28,7 +28,7 @@ exclude = ["crates/rustcut-plugin-host/test-plugin"]
 [workspace.package]
 # Single source of truth for the app version: the About page, the package script and the PKGBUILD read it from here.
 # Claude bumps the patch number whenever a state is testable; major and minor belong to the user.
-version = "0.0.131"
+version = "0.0.132"
 edition = "2024"
 # The lowest toolchain known to work (wasmtime 50 needs 1.97). rust-toolchain.toml pins `stable`.
 rust-version = "1.97"
@@ -206,6 +206,8 @@ semver = { version = "1", features = ["serde"] }
 # Development plugin folders are reloaded when their build changes.
 notify = "8"
 rustcut-plugin-host = { path = "crates/rustcut-plugin-host" }
+# KDE's kwinrulesrc (native Wayland: the KWin rule that opens the main window where it was last, 0.0.132).
+rust-ini = "0.21"
 
 # Tests only.
 proptest = "1"
