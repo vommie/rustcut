@@ -26,7 +26,9 @@ import { SettingsPlugins, SettingsPluginPage } from "settings_plugins.slint";
 import { SettingsSearchResults } from "settings_search_results.slint";
 
 export component SettingsWindow inherits Window {
-    title: "RustCut - Settings";
+    // Read from Rust: KWin finds the window by it on native Wayland (desktop/kwin).
+    out property <string> window-title: "RustCut - Settings";
+    title: window-title;
     icon: @image-url("../assets/app/window-icon.png");
     preferred-width: 900px;
     preferred-height: 660px;

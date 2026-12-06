@@ -7,14 +7,19 @@
 //!   `xdg-activation-v1`, with a token another program passed (a second start, a launcher) or one requested for the
 //!   window itself.
 //!
-//! Both run on the `wl_display` winit already holds (a surface only exists on its own connection), with an event
+//! - **Dialogs.** winit has no parent window for a dialog. [`set_parent`] sends `xdg_toplevel.set_parent`, so the
+//!   compositor keeps the dialog above its parent window, places it there and leaves it out of the task bar.
+//!
+//! All of them run on the `wl_display` winit already holds (a surface only exists on its own connection), with an event
 //! queue and a thread of their own, through smithay-client-toolkit. On X11 every function returns `false` and does
 //! nothing: winit's own XDND and `_NET_ACTIVE_WINDOW` serve there.
 
 mod uri_list;
 mod worker;
 
+use std::ffi::c_void;
 use std::path::PathBuf;
+use std::ptr::NonNull;
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 
@@ -112,4 +117,18 @@ pub fn activate(window: &(impl HasWindowHandle + HasDisplayHandle), token: Optio
         return false;
     };
     worker::get(handles.display).is_some_and(|w| w.activate(handles.surface, token))
+}
+
+/// Makes `dialog` a dialog of `parent` (`xdg_toplevel.set_parent`; `None`: of no window). The toplevels are the raw
+/// `xdg_toplevel` pointers winit's `WindowExtWayland::xdg_toplevel` gives; `display` is a window on the same
+/// connection. Sent before the dialog's first frame, it also lets the compositor place the dialog over its parent.
+/// `false` when `display` is no native Wayland window or a pointer is no live toplevel.
+pub fn set_parent(display: &impl HasDisplayHandle, dialog: NonNull<c_void>, parent: Option<NonNull<c_void>>) -> bool {
+    let Some(raw) = display.display_handle().ok().and_then(|h| match h.as_raw() {
+        RawDisplayHandle::Wayland(h) => Some(h.display),
+        _ => None,
+    }) else {
+        return false;
+    };
+    worker::get(raw).is_some_and(|w| w.set_parent(dialog, parent))
 }

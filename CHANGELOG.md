@@ -7,12 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Fixed
-
-- On Wayland, a RustCut window that asks to come to the front while RustCut has the focus (the color picker, for
-  example) now gets it: the activation request carries the last click or key press, which KWin requires.
-
-## [0.0.130] - 2026-12-06
+## [0.0.131] - 2026-12-06
 
 ### Added
 
@@ -24,8 +19,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- "Minimize to the tray while rendering" works on Wayland: KWin tells RustCut over D-Bus that its window was
-  minimized (Wayland itself tells a program nothing about that). Other Wayland desktops keep the window minimized.
 - Dragging files from Dolphin (or any file manager) onto RustCut works again on Wayland: onto the video (opens the
   first file), onto Settings > Target Folders (folders join the tree, a picture becomes an entry's own picture) and
   onto Settings > Plugins (`.rcplugin` files install). One file, several files and folders, names with spaces and
@@ -34,8 +27,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   window and when RustSearch makes it ask about a file: it asks the compositor with the starting program's
   activation token (KWin may only mark the task bar entry when no token came with the request). A start from the
   launcher or Dolphin also hands its token to the new window.
-- The window's position is no longer overwritten with the top left corner after a run on Wayland, where programs
-  cannot place or read their windows: the position of the last X11 run stays for the next one.
+- On Wayland, a RustCut window that asks to come to the front while RustCut has the focus (the color picker, for
+  example) now gets it: the activation request carries the last click or key press, which KWin requires.
+- "Minimize to the tray while rendering" works on Wayland: KWin tells RustCut over D-Bus that its window was
+  minimized (Wayland itself tells a program nothing about that). Other Wayland desktops keep the window minimized.
+- On Wayland the main window and the Settings window open where they were last, also after the tray: KWin reads
+  and sets their position over D-Bus (Wayland itself lets no program place its windows). A position on a screen that
+  is gone is left to KWin. Other Wayland desktops place the windows themselves, and the stored position is kept.
+- On Wayland the color picker and the Tags Filter window are real dialogs again: they open in the middle of the window
+  they belong to, stay above it and have no task bar entry of their own (`xdg_toplevel.set_parent`).
+- The Settings window no longer stores the top left corner as its position after a run on Wayland.
 - The "Drop to open" hint over the empty video area no longer shows the "Open a video ..." text through it, and it
   reads in the light theme too (it was dark text on a dark veil).
 
@@ -1832,7 +1833,8 @@ The first release of RustCut.
   end of playback, not a failure; a real failure of the video output still shows the error over the video.
 - FLAC audio honors the channel count and the sample rate of a profile (both were ignored).
 
-[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.129...HEAD
+[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.131...HEAD
+[0.0.131]: https://github.com/vommie/rustcut/compare/v0.0.129...v0.0.131
 [0.0.129]: https://github.com/vommie/rustcut/compare/v0.0.128...v0.0.129
 [0.0.128]: https://github.com/vommie/rustcut/compare/v0.0.125...v0.0.128
 [0.0.125]: https://github.com/vommie/rustcut/compare/v0.0.123...v0.0.125

@@ -1,7 +1,7 @@
 //! The optional tray icon (P5 M5.2, ADR-15; `desktop.tray.*`): Slint's `SystemTrayIcon` (`ui/tray.slint`) with the
 //! queue in its tooltip, a click that shows or hides the main window, and a menu to pause or resume the queue and to quit.
 //! With `desktop.tray.minimize_to_tray`, minimizing the window while a job renders hides it in the tray (X11: winit
-//! reads the window state; native Wayland: KWin says it over D-Bus, `desktop::kwin_window`). Hiding takes
+//! reads the window state; native Wayland: KWin says it over D-Bus, `desktop::kwin`). Hiding takes
 //! the video output away from the player, so the open file is opened again at the same place when the window comes back.
 
 use std::cell::{Cell, RefCell};
@@ -14,7 +14,7 @@ use rustcut_core::time::Timestamp;
 use slint::ComponentHandle as _;
 use slint::winit_030::WinitWindowAccessor as _;
 
-use crate::desktop::kwin_window::MinimizeWatch;
+use crate::desktop::kwin::MinimizeWatch;
 use crate::desktop::window_system::{self, WindowSystem};
 use crate::ui::player::PlayerBridge;
 use crate::ui::queue::{QueueBridge, QueueStatus};
@@ -38,6 +38,8 @@ pub struct TrayBridge {
     runtime: tokio::runtime::Handle,
     /// On native Wayland: KWin says whether the window is minimized (winit cannot), while the poll runs.
     kwin: RefCell<Option<MinimizeWatch>>,
+    /// Where the window was when it went to the tray (native Wayland: a shown window is a new one, KWin puts it back).
+    spot: Cell<Option<(i32, i32)>>,
 }
 
 impl TrayBridge {
@@ -61,6 +63,7 @@ impl TrayBridge {
             poll: slint::Timer::default(),
             runtime,
             kwin: RefCell::new(None),
+            spot: Cell::new(None),
         });
         let weak = Rc::downgrade(&bridge);
         queue.hooks().status.push(Box::new(move |status| {
@@ -148,6 +151,10 @@ impl TrayBridge {
     fn hide_window(&self) {
         let Some(main) = self.main.upgrade() else { return };
         *self.resume.borrow_mut() = self.player.upgrade().and_then(|p| p.resume_point());
+        let spot = (!main.window().is_maximized())
+            .then(|| crate::desktop::kwin::position_of(main.window(), &self.runtime))
+            .flatten();
+        self.spot.set(spot);
         if let Err(e) = main.hide() {
             tracing::warn!(error = %e, "[Tray] The window could not be hidden");
             return;
@@ -162,6 +169,9 @@ impl TrayBridge {
         if let Err(e) = main.show() {
             tracing::warn!(error = %e, "[Tray] The window could not be shown");
             return;
+        }
+        if let Some(spot) = self.spot.take() {
+            crate::desktop::kwin::place(&self.runtime, &main.get_window_title(), spot);
         }
         crate::desktop::activation::raise(main.window(), None, crate::desktop::activation::X11Raise::Request);
         self.hidden.set(false);

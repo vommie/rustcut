@@ -4,13 +4,13 @@
 
 pub mod activation;
 pub mod color_scheme;
+pub mod dialog;
 pub mod file_drop;
 pub mod instance;
-pub mod kwin_window;
+pub mod kwin;
 pub mod logind;
 pub mod notify;
 pub mod service;
 pub mod taskbar;
 pub mod window_system;
-pub mod x11_dialog;
 pub mod x11_front;
