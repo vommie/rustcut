@@ -2,6 +2,7 @@
 //! the windows watched for drops and the activation requests.
 
 mod foreign;
+mod input;
 mod reader;
 mod state;
 
@@ -13,12 +14,16 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use smithay_client_toolkit::activation::{ActivationState, RequestData};
 use smithay_client_toolkit::data_device_manager::DataDeviceManagerState;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
+use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 use smithay_client_toolkit::registry::RegistryState;
 use smithay_client_toolkit::seat::SeatState;
 
 use crate::{DropEvent, DropSink};
-use state::State;
+use input::LastInput;
+use state::{State, TokenRequest, TokenUse};
+
+pub use state::TokenSink;
 
 /// The raw pointers of a native Wayland window.
 pub struct Handles {
@@ -35,6 +40,7 @@ pub struct Worker {
     qh: QueueHandle<State>,
     watched: Watched,
     activation: Option<Arc<ActivationState>>,
+    last_input: LastInput,
 }
 
 /// The worker, made on the first call with winit's display (`None` when the connection could not be set up).
@@ -75,6 +81,7 @@ impl Worker {
         let drops = data_devices.is_some();
         let watched: Watched = Arc::default();
         let reader = reader::Reader::spawn().map_err(|e| e.to_string())?;
+        let last_input = LastInput::default();
         let mut state = State::new(
             RegistryState::new(&globals),
             SeatState::new(&globals, &qh),
@@ -82,6 +89,7 @@ impl Worker {
             activation.clone(),
             Arc::clone(&watched),
             reader,
+            Arc::clone(&last_input),
         );
         state.attach_seats(&qh);
         std::thread::Builder::new()
@@ -106,6 +114,7 @@ impl Worker {
             qh,
             watched,
             activation,
+            last_input,
         })
     }
 
@@ -133,15 +142,39 @@ impl Worker {
             activation.activate::<State>(&surface, token);
         } else {
             tracing::debug!("[Wayland] Requesting an activation token for the window");
-            activation.request_token::<State>(
-                &self.qh,
-                RequestData {
-                    app_id: None,
-                    seat_and_serial: None,
-                    surface: Some(surface),
-                },
-            );
+            self.request(activation, surface, TokenUse::Activate);
         }
+        self.flush()
+    }
+
+    /// Requests a token for another program to activate its window with; `done` gets it on the worker's thread.
+    pub fn request_token(&self, surface: NonNull<c_void>, done: TokenSink) -> bool {
+        let Some(activation) = &self.activation else {
+            return false;
+        };
+        let Some(surface) = foreign::surface(&self.conn, surface) else {
+            return false;
+        };
+        tracing::debug!("[Wayland] Requesting an activation token for another program");
+        self.request(activation, surface, TokenUse::Hand(Mutex::new(Some(done))));
+        self.flush()
+    }
+
+    /// A token request for `surface` with the last interaction's serial (KWin grants none without one).
+    fn request(&self, activation: &ActivationState, surface: WlSurface, then: TokenUse) {
+        let seat_and_serial = self.last_input.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if seat_and_serial.is_none() {
+            tracing::debug!("[Wayland] No click or key press seen yet; the token may not be granted");
+        }
+        let data = RequestData {
+            app_id: None,
+            seat_and_serial,
+            surface: Some(surface),
+        };
+        activation.request_token_with_data::<State, TokenRequest>(&self.qh, TokenRequest { data, then });
+    }
+
+    fn flush(&self) -> bool {
         if let Err(e) = self.conn.flush() {
             tracing::warn!(error = %e, "[Wayland] The activation request could not be sent");
             return false;

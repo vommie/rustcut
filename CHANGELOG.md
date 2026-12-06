@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- On Wayland, a RustCut window that asks to come to the front while RustCut has the focus (the color picker, for
+  example) now gets it: the activation request carries the last click or key press, which KWin requires.
+
 ## [0.0.130] - 2026-12-06
 
 ### Added
