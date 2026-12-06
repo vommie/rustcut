@@ -1,6 +1,6 @@
 //! General, Desktop Integration, Appearance and Advanced & Logs.
 
-use rustcut_core::settings::{GeneralSettings, Settings, TaskbarShows, ThemeMode};
+use rustcut_core::settings::{GeneralSettings, Settings, TaskbarShows, ThemeMode, WindowSystemChoice};
 
 use super::Card;
 use crate::ui::settings::field::{Field, Kind, Value, WRONG_VALUE, always, choice, number, path_field, switch};
@@ -75,6 +75,24 @@ fn taskbar_on(s: &Settings) -> bool {
 }
 
 pub static DESKTOP: &[Card] = &[
+    Card {
+        title: "Window system",
+        description: "",
+        fields: &[choice!(
+            "desktop.window_system",
+            "Run as",
+            "Auto: a native Wayland window in a Wayland session, an X11 window in an X11 session. X11 runs RustCut \
+             through XWayland in a Wayland session. The variable RUSTCUT_WINDOW_SYSTEM (auto, wayland, x11) wins over \
+             this choice.",
+            desktop.window_system,
+            [
+                (WindowSystemChoice::Auto, "Auto"),
+                (WindowSystemChoice::Wayland, "Wayland"),
+                (WindowSystemChoice::X11, "X11")
+            ]
+        )
+        .next_start()],
+    },
     Card {
         title: "Tray",
         description: "",

@@ -152,7 +152,7 @@ fn run(cli: &Cli, log: &logging::LogControl) -> Result<Outcome, AppError> {
 
     let runtime = start_runtime()?;
     let ui = UiDispatcher::new(SlintSink, runtime.handle().clone());
-    window::select_backend()?;
+    window::select_backend(loaded.settings.desktop.window_system)?;
     // The look before the first window exists: Settings > Appearance > Theme, then the desktop's scheme once it answers.
     crate::ui::theme::set_mode(loaded.settings.appearance.theme);
     crate::desktop::color_scheme::watch(runtime.handle(), crate::ui::theme::set_system);
@@ -671,7 +671,13 @@ fn run(cli: &Cli, log: &logging::LogControl) -> Result<Outcome, AppError> {
             }
         });
     }
-    let tray = TrayBridge::install(&main, &queue, &player, &loaded.settings.desktop.tray);
+    let tray = TrayBridge::install(
+        &main,
+        &queue,
+        &player,
+        &loaded.settings.desktop.tray,
+        runtime.handle().clone(),
+    );
     let settings_window = SettingsBridge::install(
         &main,
         runtime.handle().clone(),

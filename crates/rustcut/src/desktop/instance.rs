@@ -41,13 +41,26 @@ pub enum Request {
     /// Answers without doing anything (checking whether an instance is alive).
     Ping,
     /// Brings the window to the front and opens the first of `files` (absolute paths); no files = only show the window.
-    Open { files: Vec<PathBuf> },
+    /// `activation_token` (0.0.130) is the second start's `XDG_ACTIVATION_TOKEN` (Wayland) or `DESKTOP_STARTUP_ID`
+    /// (X11), so the compositor lets the running window come to the front; older RustCuts ignore it.
+    Open {
+        files: Vec<PathBuf>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        activation_token: Option<String>,
+    },
     /// RustCut's state for another program (protocol 2): the answer carries `Reply.status`.
     Status,
     /// Opens the first of `files` (absolute paths) for the program `origin` (one of [`ORIGINS`], protocol 2). It opens at
     /// once like File > Open, unless the open video has unsaved sections and Settings > Dialogs says to ask: then RustCut
     /// asks and comes to the front. The answer's `outcome` says which.
-    AppOpen { origin: String, files: Vec<PathBuf> },
+    /// `activation_token` (optional): an xdg-activation token of the asking program, used when RustCut comes to the front
+    /// to ask (native Wayland; without one KWin may only mark RustCut's task bar entry).
+    AppOpen {
+        origin: String,
+        files: Vec<PathBuf>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        activation_token: Option<String>,
+    },
 }
 
 /// What RustCut tells another program about itself (`status`).
@@ -323,11 +336,22 @@ mod tests {
         .unwrap();
         assert_eq!(send(&sock, &Request::Ping).unwrap().unwrap(), Reply::ok("pong"));
         let files = vec![PathBuf::from("/v/a.mkv")];
-        let reply = send(&sock, &Request::Open { files: files.clone() }).unwrap().unwrap();
+        let reply = send(
+            &sock,
+            &Request::Open {
+                files: files.clone(),
+                activation_token: Some("tok".into()),
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert!(reply.ok, "{reply:?}");
         assert_eq!(
             rx.recv_timeout(Duration::from_secs(5)).unwrap(),
-            Request::Open { files }
+            Request::Open {
+                files,
+                activation_token: Some("tok".into())
+            }
         );
         // A second server for the same profile is refused while the first one lives.
         let second = serve(&sock, rt.handle(), |_, _| {});
@@ -357,10 +381,26 @@ mod tests {
     fn requests_have_a_stable_wire_format() {
         let r = Request::Open {
             files: vec![PathBuf::from("/v/a b.mkv")],
+            activation_token: None,
         };
         assert_eq!(
             serde_json::to_string(&r).unwrap(),
             r#"{"cmd":"open","files":["/v/a b.mkv"]}"#
+        );
+        // 0.0.130: the token travels when there is one, and a request of an older RustCut (without it) still reads.
+        let with_token = Request::Open {
+            files: vec![],
+            activation_token: Some("kwin-1".into()),
+        };
+        let text = r#"{"cmd":"open","files":[],"activation_token":"kwin-1"}"#;
+        assert_eq!(serde_json::to_string(&with_token).unwrap(), text);
+        assert_eq!(serde_json::from_str::<Request>(text).unwrap(), with_token);
+        assert_eq!(
+            serde_json::from_str::<Request>(r#"{"cmd":"open","files":["/v/a.mkv"]}"#).unwrap(),
+            Request::Open {
+                files: vec![PathBuf::from("/v/a.mkv")],
+                activation_token: None
+            }
         );
         assert_eq!(
             serde_json::from_str::<Request>(r#"{"cmd":"ping"}"#).unwrap(),
@@ -374,6 +414,7 @@ mod tests {
         let r = Request::AppOpen {
             origin: "rustsearch".into(),
             files: vec![PathBuf::from("/v/a.mkv")],
+            activation_token: None,
         };
         let text = r#"{"cmd":"app_open","origin":"rustsearch","files":["/v/a.mkv"]}"#;
         assert_eq!(serde_json::to_string(&r).unwrap(), text);
@@ -430,9 +471,18 @@ mod tests {
         let open = Request::AppOpen {
             origin: "rustsearch".into(),
             files: vec![PathBuf::from("/v/a.mkv")],
+            activation_token: None,
         };
         assert_eq!(send(&sock, &open).unwrap().unwrap().outcome, Some(Outcome::Opened));
-        let dropped = send(&sock, &Request::Open { files: vec![] }).unwrap().unwrap();
+        let dropped = send(
+            &sock,
+            &Request::Open {
+                files: vec![],
+                activation_token: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert!(!dropped.ok);
         assert_eq!(dropped.message, "the request was not handled");
     }

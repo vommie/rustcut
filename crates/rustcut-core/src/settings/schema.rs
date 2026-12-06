@@ -369,6 +369,9 @@ pub struct DesktopSettings {
     pub taskbar_shows: TaskbarShows,
     /// Keep the system awake while rendering (logind inhibitor).
     pub inhibit_sleep: bool,
+    /// Native Wayland or X11 (0.0.130; a file without it follows the session, a typo too).
+    #[serde_as(as = "DefaultOnError")]
+    pub window_system: super::window_system::WindowSystemChoice,
 }
 
 impl Default for DesktopSettings {
@@ -378,6 +381,7 @@ impl Default for DesktopSettings {
             taskbar_progress: true,
             taskbar_shows: TaskbarShows::default(),
             inhibit_sleep: true,
+            window_system: super::window_system::WindowSystemChoice::default(),
         }
     }
 }

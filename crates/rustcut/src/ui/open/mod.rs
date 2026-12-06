@@ -19,6 +19,8 @@ use slint::winit_030::{EventResult, WinitWindowAccessor as _};
 
 use self::drop::{DropAction, DropTracker};
 use crate::app::window::title;
+use crate::desktop::activation::{self, X11Raise};
+use crate::desktop::file_drop::WaylandDrops;
 use crate::ui::editing::JobEditor;
 use crate::ui::editor::Editor;
 use crate::ui::export::ExportBridge;
@@ -106,7 +108,15 @@ impl FileOpener {
             }
         });
         let this = Rc::downgrade(&opener);
-        window.window().on_winit_window_event(move |_, event| {
+        // Native Wayland: winit has no file drops there, the window's own watcher delivers the same events.
+        let drops = WaylandDrops::new(move |event| {
+            if let Some(opener) = this.upgrade() {
+                opener.winit_event(event);
+            }
+        });
+        let this = Rc::downgrade(&opener);
+        window.window().on_winit_window_event(move |w, event| {
+            drops.on_event(w, event);
             if let Some(opener) = this.upgrade() {
                 opener.winit_event(event);
             }
@@ -302,16 +312,14 @@ fn file_name(path: &Path) -> String {
         .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-/// Opens the first of `files` forwarded by a second start and brings the window to the front (UI thread).
-pub fn open_forwarded(window: &MainWindow, files: &[PathBuf]) {
+/// Opens the first of `files` forwarded by a second start and brings the window to the front with the second start's
+/// activation token (UI thread).
+pub fn open_forwarded(window: &MainWindow, files: &[PathBuf], token: Option<String>) {
     if let Some(first) = files.first() {
         window.invoke_open_path(first.to_string_lossy().as_ref().into());
         if files.len() > 1 {
             tracing::info!(count = files.len(), "[Open] Only the first forwarded file is opened");
         }
     }
-    window.window().set_minimized(false);
-    window
-        .window()
-        .with_winit_window(slint::winit_030::winit::window::Window::focus_window);
+    activation::raise(window.window(), token, X11Raise::Request);
 }

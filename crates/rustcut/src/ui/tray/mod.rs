@@ -1,6 +1,7 @@
 //! The optional tray icon (P5 M5.2, ADR-15; `desktop.tray.*`): Slint's `SystemTrayIcon` (`ui/tray.slint`) with the
 //! queue in its tooltip, a click that shows or hides the main window, and a menu to pause or resume the queue and to quit.
-//! With `desktop.tray.minimize_to_tray`, minimizing the window while a job renders hides it in the tray. Hiding takes
+//! With `desktop.tray.minimize_to_tray`, minimizing the window while a job renders hides it in the tray (X11: winit
+//! reads the window state; native Wayland: KWin says it over D-Bus, `desktop::kwin_window`). Hiding takes
 //! the video output away from the player, so the open file is opened again at the same place when the window comes back.
 
 use std::cell::{Cell, RefCell};
@@ -13,6 +14,8 @@ use rustcut_core::time::Timestamp;
 use slint::ComponentHandle as _;
 use slint::winit_030::WinitWindowAccessor as _;
 
+use crate::desktop::kwin_window::MinimizeWatch;
+use crate::desktop::window_system::{self, WindowSystem};
 use crate::ui::player::PlayerBridge;
 use crate::ui::queue::{QueueBridge, QueueStatus};
 use crate::{AppTray, MainWindow, Queue};
@@ -32,6 +35,9 @@ pub struct TrayBridge {
     /// The file that played when the window was hidden: opened again at this place when it comes back.
     resume: RefCell<Option<(PathBuf, Timestamp, bool)>>,
     poll: slint::Timer,
+    runtime: tokio::runtime::Handle,
+    /// On native Wayland: KWin says whether the window is minimized (winit cannot), while the poll runs.
+    kwin: RefCell<Option<MinimizeWatch>>,
 }
 
 impl TrayBridge {
@@ -41,6 +47,7 @@ impl TrayBridge {
         queue: &Rc<QueueBridge>,
         player: &Rc<PlayerBridge>,
         settings: &TraySettings,
+        runtime: tokio::runtime::Handle,
     ) -> Rc<Self> {
         let bridge = Rc::new_cyclic(|me| Self {
             me: Weak::clone(me),
@@ -52,6 +59,8 @@ impl TrayBridge {
             hidden: Cell::new(false),
             resume: RefCell::new(None),
             poll: slint::Timer::default(),
+            runtime,
+            kwin: RefCell::new(None),
         });
         let weak = Rc::downgrade(&bridge);
         queue.hooks().status.push(Box::new(move |status| {
@@ -128,7 +137,7 @@ impl TrayBridge {
 
     /// A click on the tray icon: a hidden or minimized window comes back to the front, a shown one goes to the tray.
     fn toggle_window(&self) {
-        let minimized = self.main.upgrade().is_some_and(|m| is_minimized(&m));
+        let minimized = self.main.upgrade().is_some_and(|m| self.minimized(&m));
         if self.hidden.get() || minimized {
             self.show_window();
         } else {
@@ -154,9 +163,7 @@ impl TrayBridge {
             tracing::warn!(error = %e, "[Tray] The window could not be shown");
             return;
         }
-        main.window().set_minimized(false);
-        main.window()
-            .with_winit_window(slint::winit_030::winit::window::Window::focus_window);
+        crate::desktop::activation::raise(main.window(), None, crate::desktop::activation::X11Raise::Request);
         self.hidden.set(false);
         if let Some((path, position, paused)) = self.resume.borrow_mut().take()
             && let Some(player) = self.player.upgrade()
@@ -179,21 +186,40 @@ impl TrayBridge {
         };
         if !wanted {
             self.poll.stop();
+            self.kwin.replace(None);
             return;
         }
         if self.poll.running() {
             return;
         }
+        if window_system::current() == WindowSystem::Wayland
+            && let Some(main) = self.main.upgrade()
+        {
+            let title = main.get_window_title().to_string();
+            self.kwin.replace(Some(MinimizeWatch::start(&self.runtime, title)));
+        }
         let weak = Weak::clone(&self.me);
         self.poll.start(slint::TimerMode::Repeated, MINIMIZE_POLL, move || {
             if let Some(b) = weak.upgrade()
                 && let Some(main) = b.main.upgrade()
-                && is_minimized(&main)
+                && b.minimized(&main)
             {
                 b.hide_window();
                 b.poll.stop();
+                b.kwin.replace(None);
             }
         });
+    }
+
+    /// Whether the window is minimized: winit's answer (X11), else KWin's while the watch runs (native Wayland).
+    fn minimized(&self, main: &MainWindow) -> bool {
+        if is_minimized(main) {
+            return true;
+        }
+        self.kwin.borrow().as_ref().is_some_and(|kwin| {
+            kwin.set_title(&main.get_window_title());
+            kwin.minimized()
+        })
     }
 
     fn publish(&self) {

@@ -20,6 +20,7 @@ mod ui_state;
 mod ui_state_tests;
 mod unknown;
 mod wheel;
+mod window_system;
 
 pub use dialog_ui::{DialogSize, DialogUiState};
 pub use dialogs::{ConflictDialogSettings, ConflictPreselect, DialogSettings, PictureScope, TileSize};
@@ -52,3 +53,4 @@ pub use wheel::{
     ColorMode, FolderWheelSettings, PictureShape, SpokePictures, WheelButton, WheelLabels, WheelLevels, WheelMiddle,
     WheelOpening, WheelSize,
 };
+pub use window_system::WindowSystemChoice;

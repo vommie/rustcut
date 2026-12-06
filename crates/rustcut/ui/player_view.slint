@@ -259,8 +259,9 @@ export component PlayerView inherits Rectangle {
         stand.restart();
     }
 
-    // No video open: the colorless symbol (96 px, 12 %) and the hint on two lines (Q-P9.9).
-    if !Playback.has-file: VerticalLayout {
+    // No video open: the colorless symbol (96 px, 12 %) and the hint on two lines (Q-P9.9). It gives way to the drop
+    // hint while files are dragged over the window (its text showed through the hint's dimming).
+    if !Playback.has-file && !Playback.drop-hover: VerticalLayout {
         alignment: center;
         spacing: 8px;
 
@@ -356,7 +357,8 @@ export component PlayerView inherits Rectangle {
     }
 
     if Playback.drop-hover: Rectangle {
-        background: #11111bcc;
+        // The theme's background, so the hint's text reads in dark and light (a fixed dark veil hid it in light).
+        background: Theme.background.with-alpha(0.85);
 
         Rectangle {
             x: 12px;

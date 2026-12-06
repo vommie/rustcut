@@ -71,7 +71,9 @@ is missing. RustCut needs `mpv` and `ffmpeg`; Tag & Rate needs RustView (a packa
 
 ## Limitations
 
-- Arch Linux and Manjaro with KDE Plasma only; X11 is tested, Wayland is supported by design but not tested yet.
+- Arch Linux and Manjaro with KDE Plasma only; runs as a native Wayland window in a Wayland session and as an X11 window
+  in an X11 session (Settings > Desktop Integration > Window system, or `RUSTCUT_WINDOW_SYSTEM=auto|wayland|x11`); both
+  are tested.
 - Hardware encoders are used only when a one-frame test encode works on the machine.
 
 ## Contributing
