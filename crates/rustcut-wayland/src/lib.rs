@@ -84,6 +84,25 @@ pub fn unwatch_drops(window: &(impl HasWindowHandle + HasDisplayHandle)) {
     }
 }
 
+pub use worker::TokenSink;
+
+/// Sets up the Wayland helpers for `window` now (cheap after the first call). Call it as soon as the window shows:
+/// a token request needs the serial of a click or key press the helpers have seen. `false` on X11.
+pub fn prepare(window: &(impl HasWindowHandle + HasDisplayHandle)) -> bool {
+    wayland_handles(window).is_some_and(|handles| worker::get(handles.display).is_some())
+}
+
+/// Requests an xdg-activation token for `window` to hand to another program (which activates its own window with
+/// it, e.g. through a socket); `done` gets the token on the Wayland thread. The request carries the serial of the
+/// user's last click or key press in this program, as KWin wants. `false` when the window is no native Wayland window
+/// or the compositor lacks `xdg-activation-v1` (then `done` is never called).
+pub fn request_token(window: &(impl HasWindowHandle + HasDisplayHandle), done: TokenSink) -> bool {
+    let Some(handles) = wayland_handles(window) else {
+        return false;
+    };
+    worker::get(handles.display).is_some_and(|w| w.request_token(handles.surface, done))
+}
+
 /// Asks the compositor to raise and focus `window`. With `token` (an `XDG_ACTIVATION_TOKEN` another program passed)
 /// the compositor usually obeys; without one RustCut requests a token for itself, and a compositor that prevents
 /// focus stealing may only mark the window as wanting attention. `false` when the window is no native Wayland window

@@ -1,10 +1,11 @@
 //! The event handlers of the worker's queue: seats get a data device each; a drag over a watched surface is accepted
 //! when it carries `text/uri-list` (as a copy), its list is read when it enters and again when it is dropped; the
-//! tokens the worker requested activate their surface.
+//! tokens the worker requested activate their surface or go to whoever asked; pointer and keyboard objects remember
+//! the last interaction's serial for those requests (`input.rs`).
 
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use smithay_client_toolkit::activation::{ActivationHandler, ActivationState, RequestData, RequestDataExt};
 use smithay_client_toolkit::data_device_manager::data_device::{DataDevice, DataDeviceData, DataDeviceHandler};
@@ -15,6 +16,8 @@ use smithay_client_toolkit::reexports::client::backend::ObjectId;
 use smithay_client_toolkit::reexports::client::protocol::wl_data_device::WlDataDevice;
 use smithay_client_toolkit::reexports::client::protocol::wl_data_device_manager::DndAction;
 use smithay_client_toolkit::reexports::client::protocol::wl_data_source::WlDataSource;
+use smithay_client_toolkit::reexports::client::protocol::wl_keyboard::WlKeyboard;
+use smithay_client_toolkit::reexports::client::protocol::wl_pointer::WlPointer;
 use smithay_client_toolkit::reexports::client::protocol::wl_seat::WlSeat;
 use smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface;
 use smithay_client_toolkit::reexports::client::{Connection, Proxy, QueueHandle};
@@ -26,9 +29,48 @@ use smithay_client_toolkit::{
 
 use super::Watched;
 use super::foreign;
+use super::input::LastInput;
 use super::reader::Reader;
 use crate::uri_list::{URI_LIST, parse};
 use crate::{DropEvent, DropSink};
+
+/// Receives a requested activation token.
+pub type TokenSink = Box<dyn FnOnce(String) + Send>;
+
+/// What a requested token is for.
+pub enum TokenUse {
+    /// Activate the request's own surface.
+    Activate,
+    /// Hand it to another program (the sink is taken once).
+    Hand(Mutex<Option<TokenSink>>),
+}
+
+/// A token request: sctk's data plus what the token is for.
+pub struct TokenRequest {
+    pub data: RequestData,
+    pub then: TokenUse,
+}
+
+impl RequestDataExt for TokenRequest {
+    fn app_id(&self) -> Option<&str> {
+        self.data.app_id()
+    }
+
+    fn seat_and_serial(&self) -> Option<(&WlSeat, u32)> {
+        self.data.seat_and_serial()
+    }
+
+    fn surface(&self) -> Option<&WlSurface> {
+        self.data.surface()
+    }
+}
+
+/// A seat's pointer and keyboard (for the last interaction's serial).
+#[derive(Default)]
+struct Inputs {
+    pointer: Option<WlPointer>,
+    keyboard: Option<WlKeyboard>,
+}
 
 /// The drag over a watched surface.
 struct Drag {
@@ -47,6 +89,8 @@ pub struct State {
     watched: Watched,
     reader: Reader,
     drag: Option<Drag>,
+    inputs: HashMap<ObjectId, Inputs>,
+    last_input: LastInput,
 }
 
 impl State {
@@ -57,6 +101,7 @@ impl State {
         activation: Option<Arc<ActivationState>>,
         watched: Watched,
         reader: Reader,
+        last_input: LastInput,
     ) -> Self {
         Self {
             registry,
@@ -67,7 +112,13 @@ impl State {
             watched,
             reader,
             drag: None,
+            inputs: HashMap::new(),
+            last_input,
         }
+    }
+
+    pub(super) const fn last_input(&self) -> &LastInput {
+        &self.last_input
     }
 
     /// Gives every seat known so far its data device (later seats get theirs in `new_seat`).
@@ -215,22 +266,68 @@ impl SeatHandler for State {
         self.attach_seat(qh, &seat);
     }
 
-    fn new_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat, _: Capability) {}
+    fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: WlSeat, capability: Capability) {
+        let inputs = self.inputs.entry(seat.id()).or_default();
+        match capability {
+            Capability::Pointer if inputs.pointer.is_none() => {
+                inputs.pointer = Some(seat.get_pointer(qh, seat.clone()));
+            }
+            Capability::Keyboard if inputs.keyboard.is_none() => {
+                inputs.keyboard = Some(seat.get_keyboard(qh, seat.clone()));
+            }
+            _ => {}
+        }
+    }
 
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat, _: Capability) {}
+    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, seat: WlSeat, capability: Capability) {
+        let Some(inputs) = self.inputs.get_mut(&seat.id()) else {
+            return;
+        };
+        match capability {
+            Capability::Pointer => release_pointer(inputs.pointer.take()),
+            Capability::Keyboard => release_keyboard(inputs.keyboard.take()),
+            _ => {}
+        }
+    }
 
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, seat: WlSeat) {
         self.devices.remove(&seat.id());
+        if let Some(inputs) = self.inputs.remove(&seat.id()) {
+            release_pointer(inputs.pointer);
+            release_keyboard(inputs.keyboard);
+        }
+    }
+}
+
+fn release_pointer(pointer: Option<WlPointer>) {
+    if let Some(p) = pointer.filter(|p| p.version() >= 3) {
+        p.release();
+    }
+}
+
+fn release_keyboard(keyboard: Option<WlKeyboard>) {
+    if let Some(k) = keyboard.filter(|k| k.version() >= 3) {
+        k.release();
     }
 }
 
 impl ActivationHandler for State {
-    type RequestData = RequestData;
+    type RequestData = TokenRequest;
 
-    fn new_token(&mut self, token: String, data: &RequestData) {
-        if let (Some(activation), Some(surface)) = (&self.activation, data.surface()) {
-            tracing::debug!("[Wayland] Activating the window with its own token");
-            activation.activate::<Self>(surface, token);
+    fn new_token(&mut self, token: String, request: &TokenRequest) {
+        match &request.then {
+            TokenUse::Activate => {
+                if let (Some(activation), Some(surface)) = (&self.activation, request.surface()) {
+                    tracing::debug!("[Wayland] Activating the window with its own token");
+                    activation.activate::<Self>(surface, token);
+                }
+            }
+            TokenUse::Hand(sink) => {
+                let sink = sink.lock().unwrap_or_else(PoisonError::into_inner).take();
+                if let Some(sink) = sink {
+                    sink(token);
+                }
+            }
         }
     }
 }
@@ -246,4 +343,4 @@ impl ProvidesRegistryState for State {
 delegate_registry!(State);
 delegate_seat!(State);
 delegate_data_device!(State);
-delegate_activation!(State);
+delegate_activation!(State, TokenRequest);
