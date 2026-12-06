@@ -80,12 +80,15 @@ pub fn restore(window: &MainWindow, state: &WindowState) {
     }
 }
 
-/// Native Wayland: KWin puts the window, shown right now, where it was last (`desktop::kwin`; a maximized one keeps its
-/// normal position for later).
-pub fn place(window: &MainWindow, state: &WindowState, runtime: &tokio::runtime::Handle) {
-    if let (Some(x), Some(y)) = (state.x, state.y) {
-        crate::desktop::kwin::place(runtime, &window.get_window_title(), (x, y));
-    }
+/// Native Wayland: KWin puts the window, shown right now, where it was last (`desktop::kwin`). A window restored
+/// maximized stays maximized, and its first restore goes to that place: keep the returned script until quit.
+pub fn place(
+    window: &MainWindow,
+    state: &WindowState,
+    runtime: &tokio::runtime::Handle,
+) -> Option<crate::desktop::kwin::MainPlace> {
+    let (x, y) = (state.x?, state.y?);
+    crate::desktop::kwin::place_main(runtime, &window.get_window_title(), (x, y), state.maximized)
 }
 
 /// How often and how long a restored maximized state is asked for again after the window is shown.
