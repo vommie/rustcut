@@ -7,6 +7,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.0.130] - 2026-12-06
+
+### Added
+
+- RustCut runs as a native Wayland program in a Wayland session (KDE Plasma 6.8 and other compositors), next to the
+  full X11 support. Settings > Desktop Integration > Window system chooses: Auto (native Wayland in a Wayland
+  session, X11 in an X11 session; the default), Wayland, or X11 (through XWayland). It takes effect at the next start;
+  the variable `RUSTCUT_WINDOW_SYSTEM` (`auto`, `wayland`, `x11`) wins over it. A file without the setting follows
+  the session.
+
+### Fixed
+
+- "Minimize to the tray while rendering" works on Wayland: KWin tells RustCut over D-Bus that its window was
+  minimized (Wayland itself tells a program nothing about that). Other Wayland desktops keep the window minimized.
+- Dragging files from Dolphin (or any file manager) onto RustCut works again on Wayland: onto the video (opens the
+  first file), onto Settings > Target Folders (folders join the tree, a picture becomes an entry's own picture) and
+  onto Settings > Plugins (`.rcplugin` files install). One file, several files and folders, names with spaces and
+  any characters. RustCut always takes a copy; the files stay where they are.
+- On Wayland RustCut comes to the front again when a second start hands it a file, when the tray icon shows the
+  window and when RustSearch makes it ask about a file: it asks the compositor with the starting program's
+  activation token (KWin may only mark the task bar entry when no token came with the request). A start from the
+  launcher or Dolphin also hands its token to the new window.
+- The window's position is no longer overwritten with the top left corner after a run on Wayland, where programs
+  cannot place or read their windows: the position of the last X11 run stays for the next one.
+- The "Drop to open" hint over the empty video area no longer shows the "Open a video ..." text through it, and it
+  reads in the light theme too (it was dark text on a dark veil).
+
+### Security
+
+- wasmtime 50.0.4 (RUSTSEC-2026-0648: a crafted plugin could crash RustCut through `table.grow`).
+
 ## [0.0.129] - 2026-12-04
 
 ### Removed

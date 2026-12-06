@@ -12,7 +12,6 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use slint::ComponentHandle as _;
-use slint::winit_030::WinitWindowAccessor as _;
 
 use super::{FileOpener, file_name};
 use crate::app::SettingsWriter;
@@ -178,7 +177,7 @@ impl AppRequests {
         modal || saving || self.after_save.borrow().is_some()
     }
 
-    fn app_open(&self, origin: &str, files: &[PathBuf]) -> Reply {
+    fn app_open(&self, origin: &str, files: &[PathBuf], token: Option<String>) -> Reply {
         let file = match requested_file(origin, files) {
             Ok(file) => file,
             Err(message) => return Reply::err(message),
@@ -204,14 +203,14 @@ impl AppRequests {
             }
             Decision::AlreadyOpen => Reply::outcome(Outcome::Opened, "already open"),
             Decision::Ask | Decision::AskAgain => {
-                self.ask(file, current.as_deref());
+                self.ask(file, current.as_deref(), token);
                 Reply::outcome(Outcome::Asking, "asking")
             }
             Decision::Busy => Reply::outcome(Outcome::Busy, "RustCut is busy with a dialog or a save"),
         }
     }
 
-    fn ask(&self, file: PathBuf, current: Option<&Path>) {
+    fn ask(&self, file: PathBuf, current: Option<&Path>, token: Option<String>) {
         let Some(window) = self.window.upgrade() else { return };
         let (title, text) = question(&file, current);
         let g = window.global::<AppOpen<'_>>();
@@ -219,13 +218,9 @@ impl AppRequests {
         g.set_text(text.into());
         *self.asking.borrow_mut() = Some(file);
         g.set_open(true);
-        window.window().set_minimized(false);
-        // RustCut comes to the front only to ask; KWin refuses winit's request while RustSearch has the focus.
-        if !crate::desktop::x11_front::to_front(window.window()) {
-            window
-                .window()
-                .with_winit_window(slint::winit_030::winit::window::Window::focus_window);
-        }
+        // RustCut comes to the front only to ask; KWin refuses winit's request while RustSearch has the focus, so X11
+        // asks as the task bar does, and Wayland uses RustSearch's token when it sent one.
+        crate::desktop::activation::raise(window.window(), token, crate::desktop::activation::X11Raise::Pager);
     }
 
     fn answered(self: &Rc<Self>, answer: Answer) {
@@ -293,7 +288,11 @@ pub fn handle(request: Request, answer: Responder) {
     };
     let reply = match request {
         Request::Status => Reply::status(this.status()),
-        Request::AppOpen { origin, files } => this.app_open(&origin, &files),
+        Request::AppOpen {
+            origin,
+            files,
+            activation_token,
+        } => this.app_open(&origin, &files, activation_token),
         Request::Ping | Request::Open { .. } => Reply::err("not a request of another program"),
     };
     answer.reply(reply);

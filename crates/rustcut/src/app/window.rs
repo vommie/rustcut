@@ -11,25 +11,41 @@ use slint::winit_030::WinitWindowAccessor as _;
 use slint::winit_030::winit::window::WindowAttributes;
 
 use crate::MainWindow;
+use crate::desktop::{activation, window_system};
+use rustcut_core::settings::WindowSystemChoice;
 
 /// Selects winit with an OpenGL renderer: the player draws libmpv's frames into a GL texture on Slint's context (ADR-2).
 /// Without OpenGL the default backend is used, so the window still opens (the player then reports that it cannot render).
-pub fn select_backend() -> Result<(), slint::PlatformError> {
-    match slint::BackendSelector::new()
+/// winit opens the window system `desktop::window_system` chose (native Wayland or X11, 0.0.130).
+pub fn select_backend(setting: WindowSystemChoice) -> Result<(), slint::PlatformError> {
+    let system = window_system::decide(setting);
+    activation::keep_startup_token();
+    let selector = slint::BackendSelector::new()
         .backend_name("winit".into())
         .require_opengl()
-        .with_winit_window_attributes_hook(with_window_class)
-        .select()
-    {
+        .with_winit_window_attributes_hook(window_attributes);
+    match window_system::apply(selector, system).select() {
         Ok(()) => {
-            tracing::info!("[App] Backend winit with OpenGL selected");
+            tracing::info!(
+                window_system = system.label(),
+                "[App] Backend winit with OpenGL selected"
+            );
             Ok(())
         }
         Err(e) => {
             tracing::warn!(error = %e, "[App] OpenGL is not available; falling back to the default backend");
-            slint::BackendSelector::new().select()
+            window_system::apply(
+                slint::BackendSelector::new().with_winit_window_attributes_hook(window_attributes),
+                system,
+            )
+            .select()
         }
     }
+}
+
+/// Every window's attributes: the class, and for the first one the launcher's activation token.
+fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
+    activation::with_startup_token(with_window_class(attributes))
 }
 
 /// The window class: X11 `WM_CLASS` = ("rustcut", app id), Wayland app id = app id. The desktop file and the task manager
@@ -41,7 +57,8 @@ fn with_window_class(attributes: WindowAttributes) -> WindowAttributes {
     WindowAttributesExtWayland::with_name(attributes, APP_ID, BINARY_NAME)
 }
 
-/// Size, position and maximized state before the first frame. The window manager may still place the window elsewhere.
+/// Size, position (X11 only) and maximized state before the first frame. The window manager may still place the window
+/// elsewhere.
 pub fn restore(window: &MainWindow, state: &WindowState) {
     let w = window.window();
     tracing::debug!(
@@ -53,7 +70,10 @@ pub fn restore(window: &MainWindow, state: &WindowState) {
         "[App] Window restored"
     );
     w.set_size(slint::LogicalSize::new(state.width as f32, state.height as f32));
-    if let (Some(x), Some(y)) = (state.x, state.y) {
+    // Wayland lets no program place its windows: the compositor does (KWin's placement and window rules).
+    if positions_work()
+        && let (Some(x), Some(y)) = (state.x, state.y)
+    {
         w.set_position(slint::PhysicalPosition::new(x, y));
     }
     if state.maximized {
@@ -122,9 +142,17 @@ pub fn capture(window: &MainWindow, state: &mut WindowState) {
     let size = w.size().to_logical(w.scale_factor());
     state.width = to_dimension(size.width, state.width);
     state.height = to_dimension(size.height, state.height);
-    let position = w.position();
-    state.x = Some(position.x);
-    state.y = Some(position.y);
+    // On Wayland the position reads as 0,0: the one stored by an X11 run stays for the next X11 run.
+    if positions_work() {
+        let position = w.position();
+        state.x = Some(position.x);
+        state.y = Some(position.y);
+    }
+}
+
+/// Whether windows can be placed and their position read (X11, also XWayland; not native Wayland).
+pub fn positions_work() -> bool {
+    window_system::current() == window_system::WindowSystem::X11
 }
 
 /// A logical size as whole pixels; `fallback` for values that are not a sensible size.

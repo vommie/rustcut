@@ -558,7 +558,8 @@ pub(super) fn connect(this: &Weak<SettingsBridge>, window: &SettingsWindow) {
 
     let t = this.clone();
     let batch: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
-    window.window().on_winit_window_event(move |_, event| {
+    // The same handler for winit's drops (X11) and the Wayland watcher's (native Wayland, 0.0.130).
+    let files = move |event: &WindowEvent| {
         match event {
             WindowEvent::DroppedFile(path) => {
                 with(&t, |b| {
@@ -591,6 +592,15 @@ pub(super) fn connect(this: &Weak<SettingsBridge>, window: &SettingsWindow) {
             }),
             _ => {}
         }
+    };
+    let files = Rc::new(files);
+    let wayland = {
+        let files = Rc::clone(&files);
+        crate::desktop::file_drop::WaylandDrops::new(move |event| files(event))
+    };
+    window.window().on_winit_window_event(move |w, event| {
+        wayland.on_event(w, event);
+        files(event);
         EventResult::Propagate
     });
 }

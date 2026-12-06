@@ -7,9 +7,9 @@ Rules for anyone, human or coding agent, who changes RustCut. Keep changes small
 - Rust and Slint only, with system libmpv as the player (render API into a GL texture). FFmpeg and ffprobe run as
   supervised child processes, never in-process. Plugins are WebAssembly components (wasmtime, WIT API). No web views,
   no Python or shell helpers at runtime, no extra runtimes.
-- Target: Arch Linux / Manjaro with KDE Plasma; X11 is tested, Wayland must not be broken by design.
-- `rustcut-core` has no UI dependency; `rustcut-player` is the only crate with `unsafe`, each block with a
-  `// SAFETY:` comment.
+- Target: Arch Linux / Manjaro with KDE Plasma, native Wayland and X11 alike (`RUSTCUT_WINDOW_SYSTEM`); test both.
+- `rustcut-core` has no UI dependency; `rustcut-player` and `rustcut-wayland` are the only crates with
+  `unsafe`, each block with a `// SAFETY:` comment.
 
 ## Licenses and third-party material
 

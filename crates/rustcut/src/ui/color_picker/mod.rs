@@ -9,7 +9,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use slint::winit_030::WinitWindowAccessor as _;
 use slint::{Color, ComponentHandle, Global, SharedString};
 
 use crate::desktop::x11_dialog;
@@ -73,9 +72,8 @@ pub fn raise() {
         if let Some(window) = slot.borrow().as_ref()
             && window.window().is_visible()
         {
-            window
-                .window()
-                .with_winit_window(slint::winit_030::winit::window::Window::focus_window);
+            // The user just clicked RustCut's dimmed window, so a token RustCut asks for itself is granted.
+            crate::desktop::activation::raise(window.window(), None, crate::desktop::activation::X11Raise::Request);
         }
     });
 }

@@ -1,0 +1,22 @@
+[package]
+name = "rustcut-wayland"
+description = "RustCut on native Wayland: file drops and window activation on the connection winit already holds"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+raw-window-handle.workspace = true
+rustix.workspace = true
+smithay-client-toolkit.workspace = true
+tracing.workspace = true
+url.workspace = true
+wayland-backend.workspace = true

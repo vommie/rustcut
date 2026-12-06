@@ -39,6 +39,8 @@ pub(super) fn start_runtime() -> Result<tokio::runtime::Runtime, AppError> {
 pub(super) fn forward(socket: &std::path::Path, cli: &Cli) -> bool {
     let request = Request::Open {
         files: instance::absolute_files(&cli.files),
+        // The launcher's token lets the running window come to the front on Wayland.
+        activation_token: crate::desktop::activation::token_from_env(),
     };
     match instance::send(socket, &request) {
         Ok(Some(reply)) if reply.ok => {
@@ -70,11 +72,14 @@ pub(super) fn listen(
     let ui = ui.clone();
     let main = main.clone();
     let served = instance::serve(socket, runtime, move |request, answer| match request {
-        Request::Open { files } => {
+        Request::Open {
+            files,
+            activation_token,
+        } => {
             let main = main.clone();
             ui.post(move || {
                 if let Some(main) = main.upgrade() {
-                    open::open_forwarded(&main, &files);
+                    open::open_forwarded(&main, &files, activation_token);
                 }
             });
             answer.reply(instance::Reply::ok("forwarded"));
