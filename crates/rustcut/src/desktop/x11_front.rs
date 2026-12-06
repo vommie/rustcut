@@ -12,7 +12,7 @@ const SOURCE_PAGER: u32 = 2;
 
 /// Asks the window manager to activate `window`; `true` when the request was sent.
 pub fn to_front(window: &slint::Window) -> bool {
-    let Some(xid) = super::x11_dialog::xid(window) else {
+    let Some(xid) = super::dialog::xid(window) else {
         return false;
     };
     let Ok((conn, screen)) = x11rb::connect(None) else {

@@ -1,0 +1,151 @@
+//! Window positions on native Wayland. Wayland tells no program where its windows are and lets none place them, so
+//! RustCut's main and Settings windows would open wherever the compositor puts them. Under KWin they open where the user
+//! left them: [`position_of`] reads a window's frame position from KWin, and [`place`] loads a script that moves the
+//! window as KWin adds it (before its first frame is seen), when the position lies on a screen. On X11 winit reads and
+//! sets positions itself.
+
+use std::future::Future;
+use std::time::Duration;
+
+use slint::winit_030::WinitWindowAccessor as _;
+
+use super::script::{self, KWinWindow, Report};
+
+/// How long the UI thread waits for KWin to load a script or to list the windows.
+const WAIT: Duration = Duration::from_millis(500);
+/// How long the placing script waits for its window to be added.
+const PLACE_LIMIT: Duration = Duration::from_secs(10);
+
+/// The window's position: winit's on X11, KWin's frame position on native Wayland; `None` when it is not known (a
+/// compositor other than KWin, a window that is not shown).
+pub fn position_of(window: &slint::Window, runtime: &tokio::runtime::Handle) -> Option<(i32, i32)> {
+    if crate::app::window::positions_work() {
+        let position = window.position();
+        return Some((position.x, position.y));
+    }
+    let title = window.with_winit_window(slint::winit_030::winit::window::Window::title)?;
+    let windows = wait(runtime, async {
+        let session = script::session().await?;
+        script::windows(session)
+            .await
+            .map_err(|e| tracing::debug!(error = %e, "[Desktop] KWin did not list the windows"))
+            .ok()
+    })?;
+    let found = by_caption(&windows, &title);
+    if found.is_none() {
+        tracing::debug!(
+            title,
+            windows = ?windows.iter().map(|w| w.caption.as_str()).collect::<Vec<_>>(),
+            "[Desktop] KWin does not know the window by its title; its position stays as stored"
+        );
+    }
+    found.map(|w| (w.x, w.y))
+}
+
+/// Native Wayland: moves the window titled `title`, shown right now and not yet drawn (winit may make it only later),
+/// to `position` (KWin's frame position) as KWin adds it. Nothing on X11 (the position is set before the window is
+/// shown there) or without KWin.
+pub fn place(runtime: &tokio::runtime::Handle, title: &str, position: (i32, i32)) {
+    if crate::app::window::positions_work() {
+        return;
+    }
+    let title = title.to_owned();
+    let loaded = wait(runtime, async move {
+        let session = script::session().await?;
+        session
+            .run(|c| place_script(std::process::id(), &title, position, &c.done("1")))
+            .await
+            .map_err(|e| tracing::debug!(error = %e, "[Desktop] KWin did not load the placing script"))
+            .ok()
+    });
+    // The script stays until the window is added (or the time is up), then it is unloaded.
+    if let Some(mut running) = loaded {
+        runtime.spawn(async move {
+            let placed = tokio::time::timeout(PLACE_LIMIT, async {
+                while let Some(report) = running.reports.recv().await {
+                    if matches!(report, Report::Done(_)) {
+                        return;
+                    }
+                }
+            })
+            .await
+            .is_ok();
+            tracing::debug!(placed, "[Desktop] Window placed by KWin where it was last");
+            running.finish().await;
+        });
+    }
+}
+
+/// The script that moves this process's window titled `title` to `(x, y)` as KWin adds it (or now, when it is there
+/// already) and then calls `done`. A position on no screen (one that was unplugged) is left to KWin's placement.
+fn place_script(pid: u32, title: &str, (x, y): (i32, i32), done: &str) -> String {
+    let title = script::js_string(title);
+    format!(
+        "let placed = false;\n\
+         const fits = (x, y) => workspace.screens.some(s => {{\n  const g = s.geometry;\n  \
+         return x >= g.x && y >= g.y && x < g.x + g.width && y < g.y + g.height;\n}});\n\
+         const place = w => {{\n  \
+         if (placed || w.pid !== {pid} || !w.normalWindow || w.caption !== {title}) return;\n  \
+         placed = true;\n  \
+         if (fits({x}, {y})) {{\n    const g = w.frameGeometry;\n    \
+         w.frameGeometry = {{ x: {x}, y: {y}, width: g.width, height: g.height }};\n  }}\n  \
+         {done}\n}};\n\
+         workspace.windowAdded.connect(place);\n\
+         for (const w of workspace.windowList()) place(w);\n"
+    )
+}
+
+/// The window with the caption `title`.
+fn by_caption<'a>(windows: &'a [KWinWindow], title: &str) -> Option<&'a KWinWindow> {
+    windows.iter().find(|w| w.caption == title)
+}
+
+/// Runs `job` on the runtime and waits for its answer on this (the UI) thread, at most [`WAIT`].
+fn wait<T: Send + 'static>(
+    runtime: &tokio::runtime::Handle,
+    job: impl Future<Output = Option<T>> + Send + 'static,
+) -> Option<T> {
+    let (sender, answer) = std::sync::mpsc::sync_channel(1);
+    runtime.spawn(async move {
+        let _ = sender.send(tokio::time::timeout(WAIT, job).await.ok().flatten());
+    });
+    answer
+        .recv_timeout(WAIT.saturating_add(Duration::from_millis(100)))
+        .ok()
+        .flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn w(caption: &str, x: i32, y: i32) -> KWinWindow {
+        KWinWindow {
+            id: caption.to_owned(),
+            caption: caption.to_owned(),
+            x,
+            y,
+        }
+    }
+
+    #[test]
+    fn the_window_is_found_by_its_title_only() {
+        let windows = [w("RustCut - Settings", 10, 20), w("clip.mp4 - RustCut", 30, 40)];
+        assert_eq!(
+            by_caption(&windows, "RustCut - Settings").map(|w| (w.x, w.y)),
+            Some((10, 20))
+        );
+        assert_eq!(by_caption(&windows[1..], "RustCut - Settings"), None);
+    }
+
+    #[test]
+    fn the_placing_script_moves_only_this_window_onto_a_screen() {
+        let text = place_script(4711, "a \"b\"", (-5, 300), "DONE;");
+        assert!(text.contains("w.pid !== 4711"));
+        assert!(text.contains("w.caption !== \"a \\\"b\\\"\""));
+        assert!(text.contains("if (fits(-5, 300))"));
+        assert!(text.contains("w.frameGeometry = { x: -5, y: 300, width: g.width, height: g.height };"));
+        assert!(text.contains("workspace.windowAdded.connect(place);"));
+        assert!(text.contains("DONE;"));
+    }
+}

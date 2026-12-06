@@ -57,8 +57,8 @@ fn with_window_class(attributes: WindowAttributes) -> WindowAttributes {
     WindowAttributesExtWayland::with_name(attributes, APP_ID, BINARY_NAME)
 }
 
-/// Size, position (X11 only) and maximized state before the first frame. The window manager may still place the window
-/// elsewhere.
+/// Size, position (X11; native Wayland: [`place`] once shown) and maximized state before the first frame. The window
+/// manager may still place the window elsewhere.
 pub fn restore(window: &MainWindow, state: &WindowState) {
     let w = window.window();
     tracing::debug!(
@@ -70,7 +70,6 @@ pub fn restore(window: &MainWindow, state: &WindowState) {
         "[App] Window restored"
     );
     w.set_size(slint::LogicalSize::new(state.width as f32, state.height as f32));
-    // Wayland lets no program place its windows: the compositor does (KWin's placement and window rules).
     if positions_work()
         && let (Some(x), Some(y)) = (state.x, state.y)
     {
@@ -78,6 +77,14 @@ pub fn restore(window: &MainWindow, state: &WindowState) {
     }
     if state.maximized {
         w.set_maximized(true);
+    }
+}
+
+/// Native Wayland: KWin puts the window, shown right now, where it was last (`desktop::kwin`; a maximized one keeps its
+/// normal position for later).
+pub fn place(window: &MainWindow, state: &WindowState, runtime: &tokio::runtime::Handle) {
+    if let (Some(x), Some(y)) = (state.x, state.y) {
+        crate::desktop::kwin::place(runtime, &window.get_window_title(), (x, y));
     }
 }
 
@@ -132,7 +139,7 @@ pub fn keep_maximized(window: &MainWindow, state: &WindowState) -> Option<std::r
 
 /// The window's geometry while it is still shown (at quit, before the event loop ends). A maximized or minimized window
 /// keeps its last normal size and position.
-pub fn capture(window: &MainWindow, state: &mut WindowState) {
+pub fn capture(window: &MainWindow, state: &mut WindowState, runtime: &tokio::runtime::Handle) {
     let w = window.window();
     let maximized = w.is_maximized();
     state.maximized = maximized;
@@ -142,15 +149,14 @@ pub fn capture(window: &MainWindow, state: &mut WindowState) {
     let size = w.size().to_logical(w.scale_factor());
     state.width = to_dimension(size.width, state.width);
     state.height = to_dimension(size.height, state.height);
-    // On Wayland the position reads as 0,0: the one stored by an X11 run stays for the next X11 run.
-    if positions_work() {
-        let position = w.position();
-        state.x = Some(position.x);
-        state.y = Some(position.y);
+    // Native Wayland: KWin says it (winit reads 0,0 there); without KWin the stored one stays.
+    if let Some((x, y)) = crate::desktop::kwin::position_of(w, runtime) {
+        state.x = Some(x);
+        state.y = Some(y);
     }
 }
 
-/// Whether windows can be placed and their position read (X11, also XWayland; not native Wayland).
+/// Whether winit can place windows and read their position (X11, also XWayland; not native Wayland, where KWin helps).
 pub fn positions_work() -> bool {
     window_system::current() == window_system::WindowSystem::X11
 }

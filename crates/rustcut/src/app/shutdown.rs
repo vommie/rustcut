@@ -17,14 +17,17 @@ use crate::ui::dispatcher::UiDispatcher;
 pub struct QuitPath {
     geometry: RefCell<WindowState>,
     captured: Cell<bool>,
+    /// For KWin's answer on native Wayland (the window's position).
+    runtime: tokio::runtime::Handle,
 }
 
 impl QuitPath {
     /// Handles the window's close request and the `quit` callback; `saved` is the geometry restored at startup.
-    pub fn install(main: &MainWindow, saved: &WindowState) -> Rc<Self> {
+    pub fn install(main: &MainWindow, saved: &WindowState, runtime: tokio::runtime::Handle) -> Rc<Self> {
         let path = Rc::new(Self {
             geometry: RefCell::new(saved.clone()),
             captured: Cell::new(false),
+            runtime,
         });
         let (this, weak) = (Rc::downgrade(&path), main.as_weak());
         main.window().on_close_requested(move || {
@@ -56,7 +59,7 @@ impl QuitPath {
     }
 
     fn capture(&self, main: &MainWindow) {
-        window::capture(main, &mut self.geometry.borrow_mut());
+        window::capture(main, &mut self.geometry.borrow_mut(), &self.runtime);
         self.captured.set(true);
     }
 

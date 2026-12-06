@@ -161,7 +161,7 @@ fn run(cli: &Cli, log: &logging::LogControl) -> Result<Outcome, AppError> {
     main.set_app_version(VERSION.into());
     window::restore(&main, &loaded.ui_state.window);
     dialogs::restore(&main, &loaded.ui_state.dialogs);
-    let quit = shutdown::QuitPath::install(&main, &loaded.ui_state.window);
+    let quit = shutdown::QuitPath::install(&main, &loaded.ui_state.window, runtime.handle().clone());
     let dock = DockBridge::install(&main, dock_persist::from_table(loaded.ui_state.dock.as_ref()));
     let player = PlayerBridge::start(&main, &ui, &loaded.settings.player, &loaded.ui_state.export)?;
     let (hashing, _hash_task) = spawn_hash_service(runtime.handle());
@@ -805,6 +805,7 @@ fn run(cli: &Cli, log: &logging::LogControl) -> Result<Outcome, AppError> {
     }
     // Not `main.run()`: the event loop has to go on while the window is hidden in the tray; the quit path ends it.
     main.show()?;
+    window::place(&main, &loaded.ui_state.window, runtime.handle());
     let _maximize = window::keep_maximized(&main, &loaded.ui_state.window);
     slint::run_event_loop_until_quit()?;
     let _ = main.hide();

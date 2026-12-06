@@ -118,6 +118,22 @@ impl Worker {
         })
     }
 
+    /// Makes the toplevel `dialog` a dialog of the toplevel `parent` (`None`: of no window).
+    pub fn set_parent(&self, dialog: NonNull<c_void>, parent: Option<NonNull<c_void>>) -> bool {
+        let Some(dialog) = foreign::toplevel(&self.conn, dialog) else {
+            return false;
+        };
+        let parent = match parent {
+            Some(ptr) => match foreign::toplevel(&self.conn, ptr) {
+                Some(p) => Some(p),
+                None => return false,
+            },
+            None => None,
+        };
+        dialog.set_parent(parent.as_ref());
+        self.flush()
+    }
+
     pub fn watch(&self, surface: NonNull<c_void>, sink: DropSink) {
         self.lock().insert(foreign::key_of_ptr(surface), Arc::new(sink));
     }

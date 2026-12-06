@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use slint::{Color, ComponentHandle, Global, SharedString};
 
-use crate::desktop::x11_dialog;
+use crate::desktop::dialog;
 use crate::util::hex_color;
 use crate::{ColorCodec, ColorPickerWindow, TooltipSettings};
 
@@ -53,7 +53,7 @@ pub fn hex_of(color: Color) -> String {
 thread_local! {
     static WINDOW: RefCell<Option<ColorPickerWindow>> = const { RefCell::new(None) };
     /// The parent the window manager is told about when the picker's window is set up the first time.
-    static PENDING_PARENT: Cell<Option<u32>> = const { Cell::new(None) };
+    static PENDING_PARENT: Cell<Option<dialog::Native>> = const { Cell::new(None) };
     /// What the opener does when the picker ends (its parent stops being dimmed).
     static ON_END: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
 }
@@ -156,19 +156,19 @@ pub fn open<P: ComponentHandle>(
 
     // The window manager learns the parent before the window is mapped: now when the window exists from an earlier
     // opening, else when Slint sets it up.
-    let parent_xid = x11_dialog::xid(parent.window());
-    match (x11_dialog::xid(window.window()), parent_xid) {
-        (Some(dialog), Some(parent)) => {
-            x11_dialog::set_parent(dialog, parent);
+    let parent_native = dialog::native(parent.window());
+    match (dialog::native(window.window()), parent_native) {
+        (Some(_), Some(parent)) => {
+            dialog::set_parent(window.window(), parent);
         }
-        _ => PENDING_PARENT.with(|p| p.set(parent_xid)),
+        _ => PENDING_PARENT.with(|p| p.set(parent_native)),
     }
     if let Err(e) = window.show() {
         tracing::error!(error = %e, "[ColorPicker] The picker window could not be shown");
         return;
     }
     ON_END.with(|slot| *slot.borrow_mut() = Some(Box::new(on_end)));
-    x11_dialog::center_over(window.window(), parent.window());
+    dialog::center_over(window.window(), parent.window());
     tracing::info!(title = %request.title, "[ColorPicker] Picker opened");
 }
 
@@ -178,9 +178,9 @@ fn hint_when_set_up(window: &ColorPickerWindow) {
     let installed = window.window().set_rendering_notifier(move |state, _| {
         if matches!(state, slint::RenderingState::RenderingSetup)
             && let Some(window) = weak.upgrade()
-            && let (Some(dialog), Some(parent)) = (x11_dialog::xid(window.window()), PENDING_PARENT.with(Cell::take))
+            && let Some(parent) = PENDING_PARENT.with(Cell::take)
         {
-            x11_dialog::set_parent(dialog, parent);
+            dialog::set_parent(window.window(), parent);
         }
     });
     if let Err(e) = installed {

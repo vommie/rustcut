@@ -285,6 +285,12 @@ impl SettingsBridge {
         if let Err(e) = window.show() {
             tracing::error!(error = %e, "[Settings] The settings window could not be shown");
         }
+        if !was_shown {
+            let state = self.state.borrow();
+            if let (Some(x), Some(y)) = (state.x, state.y) {
+                crate::desktop::kwin::place(&self.runtime, &window.get_window_title(), (x, y));
+            }
+        }
         // Opened (not only brought to another page): ready to search, like the siblings.
         if !was_shown {
             self.search_focus();
@@ -364,21 +370,27 @@ impl SettingsBridge {
             return;
         }
         let size = w.size().to_logical(w.scale_factor());
-        let position = w.position();
+        let position = crate::desktop::kwin::position_of(w, &self.runtime);
         let mut state = self.state.borrow_mut();
         state.width = to_dimension(size.width, state.width);
         state.height = to_dimension(size.height, state.height);
-        state.x = Some(position.x);
-        state.y = Some(position.y);
+        // Unknown (Wayland without KWin): the stored one stays.
+        if let Some((x, y)) = position {
+            state.x = Some(x);
+            state.y = Some(y);
+        }
     }
 
-    /// Puts a hidden window back where it was last (the window manager may still place it elsewhere).
+    /// Puts a hidden window back where it was last on X11 (the window manager may still place it elsewhere; native
+    /// Wayland: `kwin::place` once it is shown).
     fn restore_position(&self, window: &SettingsWindow) {
         if window.window().is_visible() {
             return;
         }
         let state = self.state.borrow();
-        if let (Some(x), Some(y)) = (state.x, state.y) {
+        if crate::app::window::positions_work()
+            && let (Some(x), Some(y)) = (state.x, state.y)
+        {
             window.window().set_position(slint::PhysicalPosition::new(x, y));
         }
     }

@@ -5835,7 +5835,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut"
-version = "0.0.130"
+version = "0.0.131"
 dependencies = [
  "arboard",
  "ashpd",
@@ -5877,7 +5877,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut-core"
-version = "0.0.130"
+version = "0.0.131"
 dependencies = [
  "atomic-write-file",
  "az",
@@ -5938,7 +5938,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut-player"
-version = "0.0.130"
+version = "0.0.131"
 dependencies = [
  "glow",
  "hdrhistogram",
@@ -5963,7 +5963,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut-plugin-host"
-version = "0.0.130"
+version = "0.0.131"
 dependencies = [
  "regex",
  "semver",
@@ -5981,7 +5981,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut-thumbs"
-version = "0.0.130"
+version = "0.0.131"
 dependencies = [
  "ffmpeg-next",
  "ioprio",
@@ -5995,7 +5995,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut-thumbs-protocol"
-version = "0.0.130"
+version = "0.0.131"
 dependencies = [
  "serde",
  "serde_json",
@@ -6004,7 +6004,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut-wayland"
-version = "0.0.130"
+version = "0.0.131"
 dependencies = [
  "raw-window-handle",
  "rustix 1.1.6",

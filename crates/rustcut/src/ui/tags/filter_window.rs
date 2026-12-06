@@ -1,5 +1,5 @@
 //! The tag filter window (P8b, user decision Q-P8b, `ui/tag_filter_window.slint`): RustView's tag tree with a check
-//! box per tag (a check = hidden, Q-P9) in a window of its own, a dialog of the main window on X11 (like the color
+//! box per tag (a check = hidden, Q-P9) in a window of its own, a dialog of the main window (like the color
 //! picker), centered over it. The window edits a draft of the hidden branches: Apply makes it the panel's and closes,
 //! Escape and the window's × drop it (D-P9n). The window's size and folded branches are kept in `ui-state.toml` with the
 //! panel's state. UI thread only.
@@ -10,7 +10,7 @@ use slint::{ComponentHandle as _, ModelRc};
 
 use super::TagsBridge;
 use super::hidden::{Check, FilterRow};
-use crate::desktop::x11_dialog;
+use crate::desktop::dialog;
 use crate::{HoldConfirm, MainWindow, TagFilterRowView, TagFilterWindow, TooltipSettings};
 
 impl TagsBridge {
@@ -21,7 +21,7 @@ impl TagsBridge {
             match TagFilterWindow::new() {
                 Ok(window) => {
                     crate::ui::tooltip::install(&window);
-                    x11_dialog::parent_when_set_up(&window, &main);
+                    dialog::parent_when_set_up(&window, &main);
                     window.set_rows(ModelRc::from(Rc::clone(&self.filter_rows)));
                     connect(self, &window);
                     *self.filter_window.borrow_mut() = Some(window);
@@ -49,7 +49,7 @@ impl TagsBridge {
             return;
         }
         if !shown {
-            x11_dialog::center_over(window.window(), main.window());
+            dialog::center_over(window.window(), main.window());
             tracing::info!("[Tags] Tag filter opened");
         }
         drop(filter);

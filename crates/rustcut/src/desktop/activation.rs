@@ -57,8 +57,8 @@ pub enum X11Raise {
 
 /// Brings `window` to the front and un-minimizes it. `token`: an activation token another program passed.
 pub fn raise(window: &slint::Window, token: Option<String>, x11: X11Raise) {
-    window.set_minimized(false);
     let handle = window.window_handle();
+    // On Wayland the compositor un-minimizes the window it activates (winit ignores `set_minimized(false)` there).
     if rustcut_wayland::is_wayland(&handle) {
         let passed = token.is_some();
         if rustcut_wayland::activate(&handle, token) {
@@ -68,6 +68,7 @@ pub fn raise(window: &slint::Window, token: Option<String>, x11: X11Raise) {
         }
         return;
     }
+    window.set_minimized(false);
     if x11 == X11Raise::Pager && super::x11_front::to_front(window) {
         return;
     }
