@@ -38,6 +38,7 @@ impl Actor {
             metadata: spec.metadata.clone(),
             phase,
             record: JobSyncRecord::from_column(record.sync.as_deref()),
+            attempt: record.attempt,
         });
     }
 

@@ -181,6 +181,26 @@ pub struct HashInsert {
     pub message: String,
 }
 
+/// `regenerate-thumbnail` response (RustView 0.6.25): RustView read the file again and made its thumbnail anew (exit
+/// code 0), or did nothing (exit code 2: no record, a deleted record, a file that is missing or still being written).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThumbnailRefresh {
+    pub success: bool,
+    /// RustView has a record for the file (found by its id or its path).
+    pub found: bool,
+    pub regenerated: bool,
+    /// The file was complete when RustView looked at it.
+    pub ready: bool,
+    pub media_id: Option<u64>,
+    /// `id` or `path`: how RustView found the record (`path` = the id RustCut sent was stale).
+    pub matched_by: Option<String>,
+    pub preview_frames: u32,
+    /// A running RustView was told to show the new thumbnail.
+    pub notified: bool,
+    pub message: String,
+}
+
 /// `{success: false, error}`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

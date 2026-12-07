@@ -62,6 +62,8 @@ struct Entry {
     metadata: JobMetadata,
     goal: Goal,
     record: JobSyncRecord,
+    /// The job's render attempt, as the last command said.
+    attempt: u32,
     /// Raised by every command for the job, so a step that ran meanwhile does not end newer work.
     generation: u64,
 }
@@ -276,7 +278,8 @@ where
                 metadata,
                 phase,
                 record,
-            } => self.job(id, target, metadata, phase, record),
+                attempt,
+            } => self.job(id, target, metadata, phase, record, attempt),
             SyncCommand::Cleanup { id, record } => {
                 let entry = self.entry(id, record);
                 entry.goal = Goal::Clean;
@@ -406,11 +409,20 @@ where
             metadata: JobMetadata::default(),
             goal: Goal::Idle,
             record,
+            attempt: 0,
             generation: 0,
         })
     }
 
-    fn job(&mut self, id: JobId, target: PathBuf, metadata: JobMetadata, phase: SyncPhase, record: JobSyncRecord) {
+    fn job(
+        &mut self,
+        id: JobId,
+        target: PathBuf,
+        metadata: JobMetadata,
+        phase: SyncPhase,
+        record: JobSyncRecord,
+        attempt: u32,
+    ) {
         let enabled = self.settings.enabled;
         let timing = self.settings.write_timing;
         let entry = self.entry(id, record);
@@ -424,6 +436,7 @@ where
             && (timing == WriteTiming::AtEnqueue || phase == SyncPhase::Finished);
         entry.target = Some(target);
         entry.metadata = metadata;
+        entry.attempt = attempt;
         entry.goal = Goal::Write(phase);
         entry.generation = entry.generation.wrapping_add(1);
         if pending {

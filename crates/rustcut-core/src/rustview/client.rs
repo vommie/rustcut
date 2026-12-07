@@ -4,7 +4,9 @@
 use std::future::Future;
 use std::path::Path;
 
-use super::models::{BatchHashCheck, DeleteMedia, GetMedia, HashCheck, HashInsert, MoveMedia, SetMedia, TagTree};
+use super::models::{
+    BatchHashCheck, DeleteMedia, GetMedia, HashCheck, HashInsert, MoveMedia, SetMedia, TagTree, ThumbnailRefresh,
+};
 
 /// The `--source` value RustCut writes into records it registers.
 pub const SOURCE_APP: &str = "RustCut";
@@ -73,4 +75,13 @@ pub trait RustViewClient: Send + Sync + 'static {
     fn check_hashes(&self, md5s: &[String]) -> impl Future<Output = Result<BatchHashCheck>> + Send;
 
     fn insert_hash(&self, md5: &str) -> impl Future<Output = Result<HashInsert>> + Send;
+
+    /// Asks RustView to read the file at `path` again and make its thumbnail anew (RustView 0.6.25), with RustView open or
+    /// closed. `media_id` is the id RustView answered when the record was written; RustView falls back to the path when
+    /// it is stale. No record or a file that is not ready is an answer (`found`/`ready` false), not an error.
+    fn regenerate_thumbnail(
+        &self,
+        path: &Path,
+        media_id: Option<u64>,
+    ) -> impl Future<Output = Result<ThumbnailRefresh>> + Send;
 }
