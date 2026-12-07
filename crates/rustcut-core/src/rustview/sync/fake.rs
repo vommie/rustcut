@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 
 use crate::rustview::{
     BatchHashCheck, DeleteMedia, GetMedia, HashCheck, HashInsert, MediaDetails, MoveMedia, MoveMediaAction,
-    RustViewClient, RustViewError, SOURCE_APP, SetMedia, SetMediaAction, TagItem, TagTree,
+    RustViewClient, RustViewError, SOURCE_APP, SetMedia, SetMediaAction, TagItem, TagTree, ThumbnailRefresh,
 };
 
 #[derive(Debug, Default)]
@@ -26,6 +26,12 @@ pub(crate) struct Library {
     pub unreachable: bool,
     /// While set, every call waits forever (a hanging RustView).
     pub hang: bool,
+    /// How often each file's thumbnail was made anew.
+    pub thumbnails: BTreeMap<PathBuf, u32>,
+    /// While set, files are "still being written" (`regenerate-thumbnail` answers `ready: false`).
+    pub not_ready: bool,
+    /// While set, every `regenerate-thumbnail` fails with this error (an old RustView, an undecodable file).
+    pub thumbnail_failure: Option<RustViewError>,
     next_id: u64,
 }
 
@@ -79,6 +85,26 @@ impl FakeRustView {
 
     pub fn set_unreachable(&self, unreachable: bool) {
         self.0.lock().unreachable = unreachable;
+    }
+
+    /// How often the thumbnail of `path` was made anew.
+    pub fn thumbnails(&self, path: &str) -> u32 {
+        self.0.lock().thumbnails.get(Path::new(path)).copied().unwrap_or(0)
+    }
+
+    /// Removes the record of `path` (the user deleted the entry in RustView).
+    pub fn forget(&self, path: &str) {
+        self.0.lock().media.remove(Path::new(path));
+    }
+
+    /// Files count as "still being written" while set.
+    pub fn set_not_ready(&self, not_ready: bool) {
+        self.0.lock().not_ready = not_ready;
+    }
+
+    /// Every `regenerate-thumbnail` fails with `error` while it is `Some`.
+    pub fn fail_thumbnails(&self, error: Option<RustViewError>) {
+        self.0.lock().thumbnail_failure = error;
     }
 
     pub fn fail_next(&self, error: RustViewError) {
@@ -255,6 +281,50 @@ impl RustViewClient for FakeRustView {
             is_new,
             hash: md5.into(),
             ..HashInsert::default()
+        })
+    }
+
+    async fn regenerate_thumbnail(
+        &self,
+        path: &Path,
+        media_id: Option<u64>,
+    ) -> Result<ThumbnailRefresh, RustViewError> {
+        let id_text = media_id.map_or_else(|| "-".to_owned(), |id| id.to_string());
+        self.call(format!("regenerate-thumbnail {} id={id_text}", path.display()))
+            .await?;
+        let mut lib = self.0.lock();
+        if let Some(error) = lib.thumbnail_failure.clone() {
+            return Err(error);
+        }
+        let Some(record) = lib.media.get(path) else {
+            return Ok(ThumbnailRefresh {
+                success: true,
+                message: "not registered".into(),
+                ..ThumbnailRefresh::default()
+            });
+        };
+        let (id, matched_by) = (record.id, if media_id == Some(record.id) { "id" } else { "path" });
+        if lib.not_ready {
+            return Ok(ThumbnailRefresh {
+                success: true,
+                found: true,
+                media_id: Some(id),
+                matched_by: Some(matched_by.into()),
+                message: "not ready".into(),
+                ..ThumbnailRefresh::default()
+            });
+        }
+        *lib.thumbnails.entry(path.into()).or_default() += 1;
+        Ok(ThumbnailRefresh {
+            success: true,
+            found: true,
+            regenerated: true,
+            ready: true,
+            media_id: Some(id),
+            matched_by: Some(matched_by.into()),
+            preview_frames: 5,
+            notified: false,
+            message: "made anew".into(),
         })
     }
 }

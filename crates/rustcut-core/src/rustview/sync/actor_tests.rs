@@ -51,6 +51,11 @@ impl Harness {
     }
 
     fn job(&self, id: i64, name: &str, metadata: JobMetadata, phase: SyncPhase) {
+        self.job_at(id, name, metadata, phase, 0);
+    }
+
+    /// A command for render attempt `attempt` of the job.
+    fn job_at(&self, id: i64, name: &str, metadata: JobMetadata, phase: SyncPhase, attempt: u32) {
         self.sync
             .handle
             .send(SyncCommand::Job {
@@ -59,6 +64,7 @@ impl Harness {
                 metadata,
                 phase,
                 record: JobSyncRecord::default(),
+                attempt,
             })
             .unwrap();
     }
@@ -504,3 +510,6 @@ async fn a_refresh_asks_rustview_and_tells_only_a_changed_tree() {
     assert_eq!(grown.total_tags, 11);
     assert_eq!(changes(&mut events), 1, "a new tag is announced");
 }
+
+#[path = "actor_thumbnail_tests.rs"]
+mod thumbnail;

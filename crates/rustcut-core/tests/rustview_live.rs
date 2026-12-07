@@ -94,6 +94,7 @@ fn send(sync: &rustcut_core::rustview::SyncService, id: i64, target: &Path, meta
             metadata: metadata.clone(),
             phase,
             record: JobSyncRecord::default(),
+            attempt: 0,
         })
         .unwrap();
 }

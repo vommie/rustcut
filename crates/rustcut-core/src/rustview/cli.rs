@@ -14,13 +14,18 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 
 use super::client::{Result, RustViewClient, RustViewError, SOURCE_APP};
-use super::models::{BatchHashCheck, DeleteMedia, GetMedia, HashCheck, HashInsert, MoveMedia, SetMedia, TagTree};
+use super::models::{
+    BatchHashCheck, DeleteMedia, GetMedia, HashCheck, HashInsert, MoveMedia, SetMedia, TagTree, ThumbnailRefresh,
+};
 use crate::settings::RustViewSettings;
 
 /// The program started when `Settings.rustview.binary` is not set (found in `PATH`).
 pub const DEFAULT_BINARY: &str = "rustview";
 /// Longest error text taken from RustView's stderr.
 const MAX_REASON: usize = 300;
+/// The shortest time limit of `regenerate-thumbnail`: RustView decodes the video (software decoding of a long 4K file
+/// takes seconds) and writes the thumbnail and the preview frames, so the usual limit of a lookup is too short.
+const THUMBNAIL_TIMEOUT_SECS: u8 = 90;
 
 /// Calls `rustview api` as a child process.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +57,16 @@ impl CliClient {
 
     /// Runs `rustview api <command> <args> --json` and decodes its answer.
     async fn call<T: DeserializeOwned>(&self, command: &str, args: Vec<OsString>) -> Result<T> {
+        self.call_within(command, args, self.timeout_secs).await
+    }
+
+    /// [`Self::call`] with another time limit.
+    async fn call_within<T: DeserializeOwned>(
+        &self,
+        command: &str,
+        args: Vec<OsString>,
+        timeout_secs: u8,
+    ) -> Result<T> {
         let mut child = tokio::process::Command::new(&self.program);
         child
             .arg("api")
@@ -67,7 +82,7 @@ impl CliClient {
         let child = crate::process::spawn(&mut child)
             .await
             .map_err(|e| spawn_error(&self.program, &e))?;
-        let limit = Duration::from_secs(u64::from(self.timeout_secs));
+        let limit = Duration::from_secs(u64::from(timeout_secs));
         let output = match tokio::time::timeout(limit, child.wait_with_output()).await {
             Ok(Ok(output)) => output,
             Ok(Err(e)) => {
@@ -76,7 +91,7 @@ impl CliClient {
                 )));
             }
             // Dropping the future killed the child (`kill_on_drop`).
-            Err(_) => return Err(RustViewError::Timeout(self.timeout_secs)),
+            Err(_) => return Err(RustViewError::Timeout(timeout_secs)),
         };
         let answer = decode(output.status.code(), &output.stdout, &output.stderr);
         tracing::debug!(
@@ -260,6 +275,31 @@ impl RustViewClient for CliClient {
     async fn insert_hash(&self, md5: &str) -> Result<HashInsert> {
         self.call("insert-hash", vec![option("hash", md5)]).await
     }
+
+    async fn regenerate_thumbnail(&self, path: &Path, media_id: Option<u64>) -> Result<ThumbnailRefresh> {
+        absolute(path)?;
+        let limit = self.timeout_secs.max(THUMBNAIL_TIMEOUT_SECS);
+        self.call_within("regenerate-thumbnail", thumbnail_args(path, media_id), limit)
+            .await
+            .map_err(|e| match e {
+                // RustView before 0.6.25 answers clap's "unrecognized subcommand" (exit code 2, no JSON).
+                RustViewError::Decode(_) => RustViewError::Api(
+                    "this RustView version cannot make thumbnails on request yet (RustView 0.6.25 or newer is needed)"
+                        .into(),
+                ),
+                other => other,
+            })
+    }
+}
+
+/// The arguments of `regenerate-thumbnail`.
+fn thumbnail_args(path: &Path, media_id: Option<u64>) -> Vec<OsString> {
+    let mut args = Vec::with_capacity(2);
+    if let Some(id) = media_id {
+        args.push(option("id", id.to_string()));
+    }
+    args.push(option("path", path));
+    args
 }
 
 #[cfg(test)]
@@ -275,6 +315,26 @@ mod tests {
         );
         let clear = set_media_args(Path::new("/v/a.mkv"), None, Some(&[]), Some("ab"), None);
         assert_eq!(clear, ["--path=/v/a.mkv", "--tags=", "--hash=ab"].map(OsString::from));
+    }
+
+    #[test]
+    fn regenerate_thumbnail_passes_the_id_when_known() {
+        assert_eq!(
+            thumbnail_args(Path::new("/v/-a.mkv"), Some(42)),
+            ["--id=42", "--path=/v/-a.mkv"].map(OsString::from)
+        );
+        assert_eq!(
+            thumbnail_args(Path::new("/v/a.mkv"), None),
+            ["--path=/v/a.mkv"].map(OsString::from)
+        );
+        let nothing: ThumbnailRefresh = decode(
+            Some(2),
+            br#"{"success":true,"found":true,"regenerated":false,"ready":false,"media_id":7,"matched_by":"id","preview_frames":0,"notified":false,"message":"The file is not ready"}"#,
+            b"",
+        )
+        .unwrap();
+        assert!(nothing.found && !nothing.ready && !nothing.regenerated);
+        assert_eq!(nothing.media_id, Some(7));
     }
 
     #[test]

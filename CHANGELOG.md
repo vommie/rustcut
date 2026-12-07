@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- After a render was verified, RustView makes the thumbnail of the new file at once, with RustView open or closed: an
+  open RustView shows the new picture in place, a closed one has it the next time it shows the folder. A re-render over
+  the same file asks again; changing a finished job's tags or rating does not. RustCut keeps the id RustView gave the
+  entry and sends it along; when the entry was deleted and made anew in RustView, RustView finds it by its path. This
+  needs RustView 0.6.25 or newer: with an older RustView, a deleted entry, a file RustView cannot read or a slow answer
+  (90 s) RustCut only logs a warning, and the job's RustView state stays as it is. The render queue never waits for it.
+  No migration: the job's stored RustView record gains two fields; records of older versions load as before.
+
+### Security
+
+- serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650: unchecked raw values and deep nesting in untrusted JSON).
+
 ## [0.0.132] - 2026-12-06
 
 ### Fixed

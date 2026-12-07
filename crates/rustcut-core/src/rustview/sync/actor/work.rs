@@ -87,6 +87,7 @@ where
                             phase,
                             record: entry.record.clone(),
                             timing,
+                            attempt: entry.attempt,
                         };
                         let client = Arc::clone(client);
                         return Some(Box::pin(async move {
@@ -208,6 +209,15 @@ where
                 }
             }
             Answer::Moved { id, answer, reply } => {
+                if let Ok(moved) = &answer
+                    && let Some(media_id) = moved.media_id
+                    && let Some(entry) = self.entries.get_mut(&id)
+                    && entry.record.media_id != Some(media_id)
+                {
+                    entry.record.media_id = Some(media_id);
+                    let record = entry.record.clone();
+                    self.report(id, record);
+                }
                 if let Err(error) = &answer {
                     // Reported before the reply goes out: the queue then knows the record at the new path is not
                     // RustCut's before it learns the move's outcome, so a next move never takes a foreign record.

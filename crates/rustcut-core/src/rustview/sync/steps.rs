@@ -10,6 +10,9 @@ use crate::job::{JobId, JobMetadata};
 use crate::rustview::{GetMedia, RustViewClient, RustViewError, SOURCE_APP};
 use crate::settings::WriteTiming;
 
+#[path = "thumbnail.rs"]
+mod thumbnail;
+
 /// How a step ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Outcome {
@@ -37,6 +40,8 @@ pub(super) struct WriteWork {
     pub phase: SyncPhase,
     pub record: JobSyncRecord,
     pub timing: WriteTiming,
+    /// The job's render attempt: a verified render asks RustView for its thumbnail once per attempt.
+    pub attempt: u32,
 }
 
 /// Records the calls' answers and turns the first failure into the step's result.
@@ -102,7 +107,7 @@ async fn file_exists(path: &Path) -> bool {
 /// Makes RustView hold what the job wants at its target (the record was cleaned up first if it was written elsewhere).
 pub(super) async fn write<C: RustViewClient>(client: &C, work: WriteWork) -> StepResult {
     match write_inner(client, &work).await {
-        Ok(step) => step,
+        Ok(step) => thumbnail::refresh(client, &work, step).await,
         Err(step) => *step,
     }
 }
@@ -176,6 +181,7 @@ async fn write_inner<C: RustViewClient>(client: &C, work: &WriteWork) -> Result<
         if args.hash.is_some() {
             hash = args.hash;
         }
+        step.record.media_id = Some(answer.media_id);
         tracing::info!(
             job = work.id.0,
             action = ?answer.action,
@@ -196,6 +202,7 @@ async fn write_inner<C: RustViewClient>(client: &C, work: &WriteWork) -> Result<
 /// What `get-media` says about the target: a record there existed before RustCut wrote to it.
 fn learn(record: &mut JobSyncRecord, found: &GetMedia) {
     if let Some(media) = found.media.as_ref().filter(|_| found.found) {
+        record.media_id = Some(media.id);
         record.preexisting = Some(true);
         record.previous_tags = Some(media.tags.clone());
         record.previous_rating = Some(media.rating);

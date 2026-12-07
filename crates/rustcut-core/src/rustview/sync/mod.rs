@@ -90,6 +90,13 @@ pub struct JobSyncRecord {
     pub finished: bool,
     /// The job's source hash is in RustView's hash list (`insert-hash`, done once when the job is created).
     pub hash_registered: bool,
+    /// RustView's id of the record, from its last answer (`set-media`, `get-media`, `move-media`, `regenerate-thumbnail`);
+    /// sent back with `regenerate-thumbnail` (RustView falls back to the path when it is stale). `None` before 0.0.133.
+    pub media_id: Option<u64>,
+    /// The render attempt of the job ([`crate::store::JobRecord::attempt`]) whose thumbnail RustView was asked to make
+    /// (or that was given up on): a re-render is a new attempt and asks again. `None` = never asked (a job finished before
+    /// 0.0.133 asks only if it is synced as finished again).
+    pub thumbnail_attempt: Option<u32>,
 }
 
 impl JobSyncRecord {
@@ -135,6 +142,8 @@ pub enum SyncCommand {
         metadata: JobMetadata,
         phase: SyncPhase,
         record: JobSyncRecord,
+        /// The job's render attempt (a finished render asks RustView for a thumbnail once per attempt).
+        attempt: u32,
     },
     /// The job failed, was canceled, deleted or renamed: undo what RustCut created for `record`.
     Cleanup {
@@ -225,6 +234,8 @@ mod tests {
             attempts: 2,
             finished: true,
             hash_registered: true,
+            media_id: Some(42),
+            thumbnail_attempt: Some(3),
         };
         let json = serde_json::to_string(&record).unwrap();
         assert_eq!(serde_json::from_str::<JobSyncRecord>(&json).unwrap(), record);
@@ -244,6 +255,16 @@ mod tests {
         assert_eq!(record.state, SyncState::Synced);
         assert_eq!(record.preexisting, Some(false));
         assert!(!record.finished && !record.hash_registered);
+    }
+
+    #[test]
+    fn records_written_before_the_thumbnail_request_still_load() {
+        // 0.0.132's shape: no media id, no thumbnail attempt.
+        let old = r#"{"state":{"state":"synced"},"synced_path":"/out/a.mkv","synced":{"tags":[],"rating":0},"preexisting":false,"previous_tags":null,"previous_rating":null,"attempts":0,"finished":true,"hash_registered":true}"#;
+        let record = JobSyncRecord::from_column(Some(old));
+        assert_eq!(record.state, SyncState::Synced);
+        assert!(record.finished && record.hash_registered);
+        assert_eq!((record.media_id, record.thumbnail_attempt), (None, None));
     }
 
     #[test]
