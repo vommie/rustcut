@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.0.133] - 2026-12-07
+
 ### Added
 
 - After a render was verified, RustView makes the thumbnail of the new file at once, with RustView open or closed: an
@@ -1857,7 +1859,8 @@ The first release of RustCut.
   end of playback, not a failure; a real failure of the video output still shows the error over the video.
 - FLAC audio honors the channel count and the sample rate of a profile (both were ignored).
 
-[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.132...HEAD
+[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.133...HEAD
+[0.0.133]: https://github.com/vommie/rustcut/compare/v0.0.132...v0.0.133
 [0.0.132]: https://github.com/vommie/rustcut/compare/v0.0.131...v0.0.132
 [0.0.131]: https://github.com/vommie/rustcut/compare/v0.0.129...v0.0.131
 [0.0.129]: https://github.com/vommie/rustcut/compare/v0.0.128...v0.0.129
