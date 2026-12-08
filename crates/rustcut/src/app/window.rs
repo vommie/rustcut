@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use az::CheckedAs as _;
-use rustcut_core::app_identity::{APP_ID, APP_NAME, BINARY_NAME};
+use rustcut_core::app_identity::{APP_ID, APP_NAME};
 use rustcut_core::settings::WindowState;
 use slint::ComponentHandle as _;
 use slint::winit_030::WinitWindowAccessor as _;
@@ -30,7 +30,6 @@ pub fn select_backend(setting: WindowSystemChoice) -> Result<(), slint::Platform
                 window_system = system.label(),
                 "[App] Backend winit with OpenGL selected"
             );
-            Ok(())
         }
         Err(e) => {
             tracing::warn!(error = %e, "[App] OpenGL is not available; falling back to the default backend");
@@ -38,9 +37,16 @@ pub fn select_backend(setting: WindowSystemChoice) -> Result<(), slint::Platform
                 slint::BackendSelector::new().with_winit_window_attributes_hook(window_attributes),
                 system,
             )
-            .select()
+            .select()?;
         }
     }
+    // The app id for every window Slint makes, also when it makes the main window again after it was hidden in the tray
+    // (through the hook alone, that window got the executable's name as its Wayland app id, so KWin's rule and the
+    // desktop file no longer matched it). Slint writes it like `with_window_class`: X11 instance "".
+    if let Err(e) = slint::set_xdg_app_id(APP_ID) {
+        tracing::debug!(error = %e, "[App] App id for Slint's windows not set");
+    }
+    Ok(())
 }
 
 /// Every window's attributes: the class, and for the first one the launcher's activation token.
@@ -48,13 +54,13 @@ fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     activation::with_startup_token(with_window_class(attributes))
 }
 
-/// The window class: X11 `WM_CLASS` = ("rustcut", app id), Wayland app id = app id. The desktop file and the task manager
-/// match on it. (Slint's `set_xdg_app_id` would set an empty X11 instance, so it is not used.)
+/// The window class: Wayland app id = app id, X11 `WM_CLASS` = ("", app id). The desktop file and the task manager match
+/// on the app id. The X11 instance stays empty so KWin's rule for the native Wayland main window (complete class
+/// "<executable> <app id>", `desktop::kwin`) never matches RustCut's X11 window, which places itself. One call sets
+/// both: winit's X11 and Wayland `with_name` write the same fields.
 fn with_window_class(attributes: WindowAttributes) -> WindowAttributes {
-    use slint::winit_030::winit::platform::wayland::WindowAttributesExtWayland;
     use slint::winit_030::winit::platform::x11::WindowAttributesExtX11;
-    let attributes = WindowAttributesExtX11::with_name(attributes, APP_ID, BINARY_NAME);
-    WindowAttributesExtWayland::with_name(attributes, APP_ID, BINARY_NAME)
+    WindowAttributesExtX11::with_name(attributes, APP_ID, "")
 }
 
 /// Size, position (X11; native Wayland: [`place`] once shown) and maximized state before the first frame. The window
@@ -80,15 +86,36 @@ pub fn restore(window: &MainWindow, state: &WindowState) {
     }
 }
 
-/// Native Wayland: KWin puts the window, shown right now, where it was last (`desktop::kwin`). A window restored
-/// maximized stays maximized, and its first restore goes to that place: keep the returned script until quit.
-pub fn place(
-    window: &MainWindow,
-    state: &WindowState,
-    runtime: &tokio::runtime::Handle,
-) -> Option<crate::desktop::kwin::MainPlace> {
-    let (x, y) = (state.x?, state.y?);
-    crate::desktop::kwin::place_main(runtime, &window.get_window_title(), (x, y), state.maximized)
+/// Native Wayland: KWin follows the window, shown right now, and keeps its place for the next one (`desktop::kwin`); a
+/// window restored maximized gets its first restore at the saved place. Keep the returned helper until quit.
+pub fn place(state: &WindowState, runtime: &tokio::runtime::Handle) -> Option<crate::desktop::kwin::MainPlace> {
+    crate::desktop::kwin::place_main(runtime, state.x.zip(state.y))
+}
+
+/// Before `show()` of the window hidden in the tray. Slint's `hide()` destroys the winit window on native Wayland, and
+/// `show()` builds it anew from the stored attributes: the last size (the maximized one, when it was hidden maximized)
+/// and no maximized state, so it would come back unmaximized at the maximized size. It gets its normal size and place
+/// again and its maximized state (Slint passes on only a change: `false` first).
+pub fn before_reshow(window: &MainWindow, state: &WindowState) {
+    window.window().set_maximized(false);
+    restore(window, state);
+}
+
+/// After `show()` of the window hidden in the tray: the X11 place once more (X11 places a re-created window like a new
+/// one) and the maximized state until the window has it. Keep the returned timer.
+pub fn after_reshow(window: &MainWindow, state: &WindowState) -> Option<std::rc::Rc<slint::Timer>> {
+    if positions_work()
+        && !state.maximized
+        && let (Some(x), Some(y)) = (state.x, state.y)
+    {
+        let weak = window.as_weak();
+        slint::Timer::single_shot(MAXIMIZE_RETRY, move || {
+            if let Some(main) = weak.upgrade() {
+                main.window().set_position(slint::PhysicalPosition::new(x, y));
+            }
+        });
+    }
+    keep_maximized(window, state)
 }
 
 /// How often and how long a restored maximized state is asked for again after the window is shown.
@@ -140,20 +167,26 @@ pub fn keep_maximized(window: &MainWindow, state: &WindowState) -> Option<std::r
     Some(timer)
 }
 
-/// The window's geometry while it is still shown (at quit, before the event loop ends). A maximized or minimized window
-/// keeps its last normal size and position.
+/// The window's geometry while it is still shown (at quit, before the event loop ends; when it goes to the tray). A
+/// maximized or minimized window keeps its last normal size; its position is the normal place KWin reported last
+/// (native Wayland), also when it was moved to another output while maximized.
 pub fn capture(window: &MainWindow, state: &mut WindowState, runtime: &tokio::runtime::Handle) {
     let w = window.window();
     let maximized = w.is_maximized();
     state.maximized = maximized;
+    let reported = crate::desktop::kwin::reported();
     if maximized || w.is_minimized() || w.is_fullscreen() {
+        if let Some((x, y)) = reported {
+            state.x = Some(x);
+            state.y = Some(y);
+        }
         return;
     }
     let size = w.size().to_logical(w.scale_factor());
     state.width = to_dimension(size.width, state.width);
     state.height = to_dimension(size.height, state.height);
     // Native Wayland: KWin says it (winit reads 0,0 there); without KWin the stored one stays.
-    if let Some((x, y)) = crate::desktop::kwin::position_of(w, runtime) {
+    if let Some((x, y)) = reported.or_else(|| crate::desktop::kwin::position_of(w, runtime)) {
         state.x = Some(x);
         state.y = Some(y);
     }

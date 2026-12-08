@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.0.134] - 2026-12-08
+
+### Fixed
+
+- Native Wayland under KWin: the main window's place is kept on every move (drag, key, tiling, Window to Next Screen),
+  not only at quit, so it opens there after a crash or a killed run too, on the monitor it was on. A maximized window
+  sent to another monitor opens there maximized next time, and its first restore goes to its place on that monitor.
+- Native Wayland: the main window now opens at its place also when a file is open (its title changes with the file);
+  KWin's rule matches the main window's titles and no longer RustCut's X11 window or the Tags Filter.
+- A window hidden in the tray while maximized comes back maximized at its normal size, not unmaximized at the maximized
+  size; on X11 it comes back at its place.
+- Native Wayland: a window shown again from the tray keeps RustCut's app id, so it opens at its place and the task
+  manager shows RustCut's icon for it (it had the executable's name as its app id). KWin's reports are handled in the
+  order KWin sent them, so a restore no longer keeps the place from just before it.
+- The KWin rule lands in the file KWin reads also when RustCut runs with other config folders, and still matches after
+  an update replaced the running executable. Only KWin's calls reach RustCut's place helper.
+
 ## [0.0.133] - 2026-12-07
 
 ### Added
@@ -1859,7 +1876,8 @@ The first release of RustCut.
   end of playback, not a failure; a real failure of the video output still shows the error over the video.
 - FLAC audio honors the channel count and the sample rate of a profile (both were ignored).
 
-[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.133...HEAD
+[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.134...HEAD
+[0.0.134]: https://github.com/vommie/rustcut/compare/v0.0.133...v0.0.134
 [0.0.133]: https://github.com/vommie/rustcut/compare/v0.0.132...v0.0.133
 [0.0.132]: https://github.com/vommie/rustcut/compare/v0.0.131...v0.0.132
 [0.0.131]: https://github.com/vommie/rustcut/compare/v0.0.129...v0.0.131

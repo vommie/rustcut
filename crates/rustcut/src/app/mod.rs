@@ -12,7 +12,7 @@ mod pictures;
 mod plugins;
 pub mod redaction;
 mod services;
-mod shutdown;
+pub(crate) mod shutdown;
 mod tools;
 pub mod window;
 
@@ -676,6 +676,7 @@ fn run(cli: &Cli, log: &logging::LogControl) -> Result<Outcome, AppError> {
         &queue,
         &player,
         &loaded.settings.desktop.tray,
+        &quit,
         runtime.handle().clone(),
     );
     let settings_window = SettingsBridge::install(
@@ -805,7 +806,7 @@ fn run(cli: &Cli, log: &logging::LogControl) -> Result<Outcome, AppError> {
     }
     // Not `main.run()`: the event loop has to go on while the window is hidden in the tray; the quit path ends it.
     main.show()?;
-    let main_place = window::place(&main, &loaded.ui_state.window, runtime.handle());
+    let main_place = window::place(&loaded.ui_state.window, runtime.handle());
     let _maximize = window::keep_maximized(&main, &loaded.ui_state.window);
     slint::run_event_loop_until_quit()?;
     let _ = main.hide();

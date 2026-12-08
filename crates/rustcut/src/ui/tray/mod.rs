@@ -9,11 +9,12 @@ use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use rustcut_core::settings::TraySettings;
+use rustcut_core::settings::{TraySettings, WindowState};
 use rustcut_core::time::Timestamp;
 use slint::ComponentHandle as _;
 use slint::winit_030::WinitWindowAccessor as _;
 
+use crate::app::shutdown::QuitPath;
 use crate::desktop::kwin::MinimizeWatch;
 use crate::desktop::window_system::{self, WindowSystem};
 use crate::ui::player::PlayerBridge;
@@ -38,8 +39,15 @@ pub struct TrayBridge {
     runtime: tokio::runtime::Handle,
     /// On native Wayland: KWin says whether the window is minimized (winit cannot), while the poll runs.
     kwin: RefCell<Option<MinimizeWatch>>,
-    /// Where the window was when it went to the tray (native Wayland: a shown window is a new one, KWin puts it back).
+    /// Where the window was when it went to the tray (native Wayland: a shown window is a new one, KWin puts it back;
+    /// only when KWin does not follow the main window, `desktop::kwin::following`).
     spot: Cell<Option<(i32, i32)>>,
+    /// The quit path keeps the window's geometry; it is noted when the window goes to the tray.
+    quit: Weak<QuitPath>,
+    /// The window's geometry when it went to the tray: normal size and place, maximized or not.
+    normal: RefCell<Option<WindowState>>,
+    /// Asks for the maximized state again after the window came back maximized.
+    maximize: RefCell<Option<Rc<slint::Timer>>>,
 }
 
 impl TrayBridge {
@@ -49,6 +57,7 @@ impl TrayBridge {
         queue: &Rc<QueueBridge>,
         player: &Rc<PlayerBridge>,
         settings: &TraySettings,
+        quit: &Rc<QuitPath>,
         runtime: tokio::runtime::Handle,
     ) -> Rc<Self> {
         let bridge = Rc::new_cyclic(|me| Self {
@@ -64,6 +73,9 @@ impl TrayBridge {
             runtime,
             kwin: RefCell::new(None),
             spot: Cell::new(None),
+            quit: Rc::downgrade(quit),
+            normal: RefCell::new(None),
+            maximize: RefCell::new(None),
         });
         let weak = Rc::downgrade(&bridge);
         queue.hooks().status.push(Box::new(move |status| {
@@ -151,7 +163,8 @@ impl TrayBridge {
     fn hide_window(&self) {
         let Some(main) = self.main.upgrade() else { return };
         *self.resume.borrow_mut() = self.player.upgrade().and_then(|p| p.resume_point());
-        let spot = (!main.window().is_maximized())
+        *self.normal.borrow_mut() = self.quit.upgrade().map(|q| q.note(&main));
+        let spot = (!main.window().is_maximized() && !crate::desktop::kwin::following())
             .then(|| crate::desktop::kwin::position_of(main.window(), &self.runtime))
             .flatten();
         self.spot.set(spot);
@@ -166,9 +179,16 @@ impl TrayBridge {
 
     fn show_window(&self) {
         let Some(main) = self.main.upgrade() else { return };
+        let normal = self.normal.borrow_mut().take().filter(|_| !main.window().is_visible());
+        if let Some(normal) = &normal {
+            crate::app::window::before_reshow(&main, normal);
+        }
         if let Err(e) = main.show() {
             tracing::warn!(error = %e, "[Tray] The window could not be shown");
             return;
+        }
+        if let Some(normal) = &normal {
+            *self.maximize.borrow_mut() = crate::app::window::after_reshow(&main, normal);
         }
         if let Some(spot) = self.spot.take() {
             crate::desktop::kwin::place(&self.runtime, &main.get_window_title(), spot);

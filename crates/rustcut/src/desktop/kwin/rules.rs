@@ -1,7 +1,8 @@
 //! The KWin window rule that opens RustCut's main window where it was last (native Wayland: a program can neither read
-//! nor set its window's place there, KWin can; 0.0.132). One group, `rustcut-main`, in KDE's `kwinrulesrc`: the app id
-//! and the exact title the main window opens with ("RustCut"; Settings and the dialogs have their own titles), the
-//! place, "Apply initially" (KWin's rule type 3: only when the window opens, the user moves it freely afterwards).
+//! nor set its window's place there, KWin can; 0.0.132). One group, `rustcut-main`, in KDE's `kwinrulesrc`: the complete
+//! window class ([`window_class`]) and a pattern for the main window's titles ("RustCut", "<file> (<folder>) - RustCut";
+//! Settings and the dialogs have other titles), the place, "Apply initially" (KWin's rule type 3: only when the window
+//! opens, the user moves it freely afterwards).
 //! Every other rule of the file stays as it is; KWin 6 lists the rules under `[General] Order`, older files under
 //! `rules` with a `count`. A place off every screen is no problem: KWin then places the window itself.
 //!
@@ -17,13 +18,21 @@ pub const GROUP: &str = "rustcut-main";
 /// KWin's rule types: 3 = "Apply initially".
 const APPLY_INITIALLY: &str = "3";
 
-/// KDE's rules file (`$XDG_CONFIG_HOME/kwinrulesrc`): KWin's, not the app's, so it ignores `--home`.
-pub fn file() -> Option<PathBuf> {
-    directories::BaseDirs::new().map(|b| b.config_dir().join("kwinrulesrc"))
+/// KDE's rules file in KWin's config folder (`$XDG_CONFIG_HOME` of the KWin process, which differs from RustCut's own
+/// when a test profile moves RustCut's settings elsewhere).
+pub fn file(config_dir: &Path) -> PathBuf {
+    config_dir.join("kwinrulesrc")
 }
 
-/// The keys of the rule for `place`, in the order KWin writes them.
-fn keys(app_id: &str, title: &str, place: (i32, i32)) -> Vec<(&'static str, String)> {
+/// The complete window class the rule matches: KWin's resource name of a native Wayland window (the executable's file
+/// name) and the app id. RustCut's X11 window (`XWayland`) has the same class but an empty instance, so the rule never
+/// moves it: X11 places its window itself.
+pub fn window_class(executable: &str, app_id: &str) -> String {
+    format!("{executable} {app_id}")
+}
+
+/// The keys of the rule for `place`, in the order KWin writes them; `title` is a regular expression.
+fn keys(class: &str, title: &str, place: (i32, i32)) -> Vec<(&'static str, String)> {
     vec![
         (
             "Description",
@@ -32,10 +41,10 @@ fn keys(app_id: &str, title: &str, place: (i32, i32)) -> Vec<(&'static str, Stri
         ("position", format!("{},{}", place.0, place.1)),
         ("positionrule", APPLY_INITIALLY.to_owned()),
         ("title", title.to_owned()),
-        ("titlematch", "1".to_owned()),
+        ("titlematch", "3".to_owned()),
         ("types", "1".to_owned()),
-        ("wmclass", app_id.to_owned()),
-        ("wmclasscomplete", "false".to_owned()),
+        ("wmclass", class.to_owned()),
+        ("wmclasscomplete", "true".to_owned()),
         ("wmclassmatch", "1".to_owned()),
     ]
 }
@@ -72,7 +81,7 @@ fn set_names(conf: &mut Ini, names: &[String]) {
 }
 
 /// Puts the rule for `place` into `conf` (`None` takes it out). `true` when `conf` changed.
-pub fn apply(conf: &mut Ini, app_id: &str, title: &str, place: Option<(i32, i32)>) -> bool {
+pub fn apply(conf: &mut Ini, class: &str, title: &str, place: Option<(i32, i32)>) -> bool {
     let mut list = names(conf);
     let listed = list.iter().any(|n| n == GROUP);
     let Some(place) = place else {
@@ -84,7 +93,7 @@ pub fn apply(conf: &mut Ini, app_id: &str, title: &str, place: Option<(i32, i32)
         conf.delete(Some(GROUP));
         return true;
     };
-    let wanted = keys(app_id, title, place);
+    let wanted = keys(class, title, place);
     let current: Vec<(String, String)> = conf
         .section(Some(GROUP))
         .map(|s| s.iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect())
@@ -134,7 +143,7 @@ pub fn render(conf: &Ini) -> io::Result<String> {
 
 /// Brings the rule in `path` up to date. `Ok(true)` when the file was written (KWin must then read it again). The file
 /// is copied once to `kwinrulesrc.rustcut-backup` before RustCut changes it the first time; writes are atomic.
-pub fn update(path: &Path, app_id: &str, title: &str, place: Option<(i32, i32)>) -> io::Result<bool> {
+pub fn update(path: &Path, class: &str, title: &str, place: Option<(i32, i32)>) -> io::Result<bool> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -146,7 +155,7 @@ pub fn update(path: &Path, app_id: &str, title: &str, place: Option<(i32, i32)>)
         Err(e) => return Err(e),
     };
     let mut conf = parse(&text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-    if !apply(&mut conf, app_id, title, place) {
+    if !apply(&mut conf, class, title, place) {
         return Ok(false);
     }
     let backup = path.with_extension("rustcut-backup");
@@ -163,7 +172,7 @@ pub fn update(path: &Path, app_id: &str, title: &str, place: Option<(i32, i32)>)
 mod tests {
     use super::*;
 
-    const ID: &str = "io.github.vommie.rustcut";
+    const ID: &str = "rustcut io.github.vommie.rustcut";
 
     fn group(conf: &Ini) -> Vec<(String, String)> {
         conf.section(Some(GROUP))
@@ -182,6 +191,9 @@ mod tests {
         assert!(g.contains(&("positionrule".to_owned(), "3".to_owned())));
         assert!(g.contains(&("title".to_owned(), "RustCut".to_owned())));
         assert!(g.contains(&("wmclass".to_owned(), ID.to_owned())));
+        assert!(g.contains(&("wmclasscomplete".to_owned(), "true".to_owned())));
+        assert!(g.contains(&("titlematch".to_owned(), "3".to_owned())));
+        assert_eq!(window_class("rustcut", "io.github.vommie.rustcut"), ID);
     }
 
     #[test]

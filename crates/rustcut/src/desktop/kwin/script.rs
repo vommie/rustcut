@@ -39,9 +39,15 @@ type Waiting = Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Report>>>>;
 /// The D-Bus object the scripts report to.
 struct Reporter {
     waiting: Waiting,
+    /// KWin's unique bus name: only its calls count (another program on the session bus could call the object too).
+    kwin: String,
 }
 
 impl Reporter {
+    fn sent_by_kwin(&self, header: &zbus::message::Header<'_>) -> bool {
+        header.sender().is_some_and(|s| s.as_str() == self.kwin)
+    }
+
     fn send(&self, request: &str, report: Report) {
         if let Some(sender) = self.waiting.lock().unwrap_or_else(PoisonError::into_inner).get(request) {
             let _ = sender.send(report);
@@ -49,16 +55,37 @@ impl Reporter {
     }
 }
 
-#[zbus::interface(name = "io.github.vommie.rustcut.KWinWindows")]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "zbus's interface macro hands the header over by value"
+)]
+// `spawn = false`: the calls are handled one after another in the order KWin sent them. With a task for each call (zbus's
+// default, on Tokio's worker threads), two places reported back to back (KWin's restore, then the script's) arrived in
+// the wrong order and the older one was kept.
+#[zbus::interface(name = "io.github.vommie.rustcut.KWinWindows", spawn = false)]
 impl Reporter {
     /// One window of this process (the position as whole numbers in text, like every argument).
-    fn found(&self, request: String, id: String, caption: String, x: String, y: String) {
+    fn found(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        request: String,
+        id: String,
+        caption: String,
+        x: String,
+        y: String,
+    ) {
+        if !self.sent_by_kwin(&header) {
+            return;
+        }
         let (x, y) = (x.parse().unwrap_or_default(), y.parse().unwrap_or_default());
         self.send(&request, Report::Window(KWinWindow { id, caption, x, y }));
     }
 
     /// The script is through after reporting `count` windows.
-    fn done(&self, request: String, count: String) {
+    fn done(&self, #[zbus(header)] header: zbus::message::Header<'_>, request: String, count: String) {
+        if !self.sent_by_kwin(&header) {
+            return;
+        }
         self.send(&request, Report::Done(count.parse().unwrap_or_default()));
     }
 }
@@ -97,9 +124,9 @@ impl Session {
         let connection = Connection::session().await?;
         let bus = zbus::fdo::DBusProxy::new(&connection).await?;
         let kwin = zbus::names::BusName::try_from("org.kde.KWin")?;
-        if !bus.name_has_owner(kwin).await? {
+        let Ok(owner) = bus.get_name_owner(kwin).await else {
             return Ok(None);
-        }
+        };
         let waiting = Waiting::default();
         connection
             .object_server()
@@ -107,6 +134,7 @@ impl Session {
                 PATH,
                 Reporter {
                     waiting: Arc::clone(&waiting),
+                    kwin: owner.to_string(),
                 },
             )
             .await?;
@@ -141,6 +169,7 @@ impl Session {
             .insert(request.clone(), sender);
         let running = Running {
             session: self,
+            number: std::sync::atomic::AtomicI32::new(-1),
             plugin,
             file,
             request,
@@ -181,9 +210,21 @@ impl Calls {
     }
 }
 
+#[cfg(test)]
+impl Calls {
+    pub fn for_test() -> Self {
+        Self {
+            target: "\"x\", \"/p\", \"i\"".to_owned(),
+            request: "\"r0\"".to_owned(),
+        }
+    }
+}
+
 /// A loaded script: its reports, and [`Running::finish`] unloads it.
 pub struct Running {
     session: &'static Session,
+    /// KWin's number of the loaded script.
+    number: std::sync::atomic::AtomicI32,
     plugin: String,
     file: PathBuf,
     request: String,
@@ -202,6 +243,21 @@ impl Running {
         if number < 0 {
             return Err(zbus::Error::Failure("KWin did not load the script".into()));
         }
+        self.number.store(number, Ordering::Relaxed);
+        // `Scripting.start` runs every loaded script that does not run yet. Not `run` on the script's object first
+        // (`/Scripting/Script<number>`): KWin numbers a new script by the count of loaded ones, so after another script
+        // went the number can be one a running or dying script still holds, and `run` reaches that one: ours never runs
+        // (RustKnown, Plasma 6.8). RustCut loads and unloads many one-shot scripts, so this happens.
+        let started: zbus::Result<()> = scripting.call("start", &()).await;
+        if started.is_err() {
+            self.kick().await?;
+        }
+        Ok(())
+    }
+
+    /// Runs the script through its own object (the way before `Scripting.start`; for a script that did not answer).
+    pub async fn kick(&self) -> zbus::Result<()> {
+        let number = self.number.load(Ordering::Relaxed);
         let path = format!("/Scripting/Script{number}");
         let script = zbus::Proxy::new(
             &self.session.connection,
