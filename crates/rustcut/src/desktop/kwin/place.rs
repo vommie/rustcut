@@ -1,8 +1,8 @@
 //! Window positions on native Wayland. Wayland tells no program where its windows are and lets none place them, so
 //! RustCut's main and Settings windows would open wherever the compositor puts them. Under KWin they open where the user
 //! left them: [`position_of`] reads a window's frame position from KWin, and [`place`] loads a script that moves the
-//! window as KWin adds it (before its first frame is seen), when the position lies on a screen. On X11 winit reads and
-//! sets positions itself.
+//! window as KWin adds it (before its first frame is seen), when the position lies on a screen (the Settings window; the
+//! main window has its own helper, `follow`). On X11 winit reads and sets positions itself.
 
 use std::future::Future;
 use std::time::Duration;
@@ -49,44 +49,6 @@ pub fn place(runtime: &tokio::runtime::Handle, title: &str, position: (i32, i32)
     if let Some(running) = load(runtime, title, position, false) {
         unload_when_placed(runtime, running);
     }
-}
-
-/// The main window's placing script while it is needed: a window that opens maximized has no normal place in KWin, so
-/// the script stays until RustCut quits and puts the window's first restore at the stored place.
-pub struct MainPlace {
-    running: Running,
-    runtime: tokio::runtime::Handle,
-}
-
-impl MainPlace {
-    /// Unloads the script (at quit).
-    pub fn finish(self) {
-        let running = self.running;
-        let _ = wait(&self.runtime, async move {
-            running.finish().await;
-            Some(())
-        });
-    }
-}
-
-/// Native Wayland: [`place`] for the main window. When it opens `maximized` (RustCut maximizes it as it appears) its
-/// place stays untouched and the first restore goes to `position` instead (the returned script must be kept until
-/// quit). A window whose title KWin's rule matched is already there (`rules`); the script then changes nothing.
-pub fn place_main(
-    runtime: &tokio::runtime::Handle,
-    title: &str,
-    position: (i32, i32),
-    maximized: bool,
-) -> Option<MainPlace> {
-    let running = load(runtime, title, position, maximized)?;
-    if maximized {
-        return Some(MainPlace {
-            running,
-            runtime: runtime.clone(),
-        });
-    }
-    unload_when_placed(runtime, running);
-    None
 }
 
 /// Loads the placing script (the UI thread waits at most [`WAIT`]); `None` on X11 or without KWin.
@@ -150,37 +112,6 @@ fn place_script(pid: u32, title: &str, (x, y): (i32, i32), maximized: bool, done
          workspace.windowAdded.connect(place);\n\
          for (const w of workspace.windowList()) place(w);\n"
     )
-}
-
-/// Native Wayland: keeps the main window's place `position` in KWin's rule (`rules`), so its next window opens there
-/// without being moved after it appears; KWin reads its rules again when the file changed. Nothing on X11 or without
-/// KWin.
-pub fn remember_main(runtime: &tokio::runtime::Handle, position: (i32, i32)) {
-    if crate::app::window::positions_work() {
-        return;
-    }
-    let Some(file) = super::rules::file() else { return };
-    let _ = wait(runtime, async move {
-        let session = script::session().await?;
-        // The title the main window opens with (a file opened at the start changes it; the placing script serves then).
-        let title = crate::app::window::title(None);
-        match super::rules::update(&file, rustcut_core::app_identity::APP_ID, &title, Some(position)) {
-            Ok(true) => {
-                let kwin = zbus::Proxy::new(&session.connection, "org.kde.KWin", "/KWin", "org.kde.KWin").await;
-                let reread: zbus::Result<()> = match kwin {
-                    Ok(kwin) => kwin.call("reconfigure", &()).await,
-                    Err(e) => Err(e),
-                };
-                if let Err(e) = reread {
-                    tracing::warn!(error = %e, "[Desktop] KWin did not read its window rules again");
-                }
-                tracing::info!("[Desktop] KWin rule for the main window's place written");
-            }
-            Ok(false) => {}
-            Err(e) => tracing::warn!(error = %e, "[Desktop] The KWin rule for the main window could not be written"),
-        }
-        Some(())
-    });
 }
 
 /// The window with the caption `title`.

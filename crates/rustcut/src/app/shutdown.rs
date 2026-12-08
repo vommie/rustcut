@@ -68,6 +68,12 @@ impl QuitPath {
         self.captured.set(true);
     }
 
+    /// The geometry now, also kept for the save at quit (the window goes to the tray).
+    pub fn note(&self, main: &MainWindow) -> WindowState {
+        window::capture(main, &mut self.geometry.borrow_mut(), &self.runtime);
+        self.geometry.borrow().clone()
+    }
+
     /// The geometry to save; captured now if no quit route did it while the window was shown.
     pub fn geometry(&self, main: &MainWindow) -> WindowState {
         if !self.captured.get() {
