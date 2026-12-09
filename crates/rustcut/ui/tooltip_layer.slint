@@ -160,18 +160,7 @@ export component TooltipLayer inherits Rectangle {
     visible: root.active || bubble.opacity > 0;
     background: transparent;
 
-    // A tooltip closed: for a moment the next one shows at once (warm), and right after the close it glides (recent).
-    cool := Timer {
-        interval: TooltipSettings.warm-up;
-        running: false;
-        triggered => {
-            self.running = false;
-            if !GlobalTooltip.is-visible {
-                GlobalTooltip.warm = false;
-            }
-        }
-    }
-
+    // Right after a tooltip closed, the next one glides from its place (recent).
     fade := Timer {
         interval: 140ms;
         running: false;
@@ -183,17 +172,11 @@ export component TooltipLayer inherits Rectangle {
 
     changed active => {
         if root.active {
-            cool.stop();
             fade.stop();
             GlobalTooltip.recent = false;
         } else {
             // `restart()` only restarts a running timer.
             GlobalTooltip.recent = true;
-            if cool.running {
-                cool.restart();
-            } else {
-                cool.start();
-            }
             if fade.running {
                 fade.restart();
             } else {

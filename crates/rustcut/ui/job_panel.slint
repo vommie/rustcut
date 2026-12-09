@@ -36,10 +36,11 @@ component DetailRow inherits Rectangle {
 
     host := TooltipHost {
         text: root.item.tooltip;
+        pointer-x: row-touch.mouse-x;
     }
 
     // Under the buttons: the row's tooltip on hover.
-    TouchArea {
+    row-touch := TouchArea {
         changed has-hover => {
             if self.has-hover {
                 host.enter();

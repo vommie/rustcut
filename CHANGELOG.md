@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.0.135] - 2026-12-09
+
+### Changed
+
+- Tooltips always wait for the delay from Settings > Appearance > Tooltips. Before, moving the pointer on to another
+  button or row while a tooltip was shown (or up to 0.7 s after it closed) showed the next one at once. The queue's
+  job card does the same: moving to another job closes the open card, and the next one waits for the delay.
+- In lists (log lines, the job panel's details, the crop history, the tag filter and tag history, the export preview's
+  name) the tooltip stands at the pointer's position when it appears, no longer at the middle of the row.
+
 ## [0.0.134] - 2026-12-08
 
 ### Fixed
@@ -1876,7 +1886,8 @@ The first release of RustCut.
   end of playback, not a failure; a real failure of the video output still shows the error over the video.
 - FLAC audio honors the channel count and the sample rate of a profile (both were ignored).
 
-[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.134...HEAD
+[Unreleased]: https://github.com/vommie/rustcut/compare/v0.0.135...HEAD
+[0.0.135]: https://github.com/vommie/rustcut/compare/v0.0.134...v0.0.135
 [0.0.134]: https://github.com/vommie/rustcut/compare/v0.0.133...v0.0.134
 [0.0.133]: https://github.com/vommie/rustcut/compare/v0.0.132...v0.0.133
 [0.0.132]: https://github.com/vommie/rustcut/compare/v0.0.131...v0.0.132
