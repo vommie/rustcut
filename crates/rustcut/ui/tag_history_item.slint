@@ -53,6 +53,7 @@ export component TagHistoryItemView inherits Rectangle {
     tooltip-host := TooltipHost {
         text: (root.item.tooltip != "" ? root.item.tooltip : root.item.display-text)
             + (root.is-enabled ? "" : "\n" + root.disabled-hint);
+        pointer-x: touch-area.mouse-x;
     }
 
     // Always enabled: a disabled TouchArea reports no hover, so the tooltip (with the reason) could not show. Clicks are filtered below.

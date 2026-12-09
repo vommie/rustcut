@@ -102,6 +102,7 @@ component EntryRow inherits Rectangle {
 
     host := TooltipHost {
         text: root.item.tip;
+        pointer-x: touch.mouse-x;
     }
 
     touch := TouchArea {

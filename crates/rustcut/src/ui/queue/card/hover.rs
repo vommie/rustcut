@@ -1,16 +1,14 @@
-//! When the job card shows (Q-P12h): after the tooltip delay while the pointer rests on a row; once it is open, moving
-//! to the next row shows that job at once (no new delay), and a short grace keeps it open between two rows. After it
-//! closed, a row entered within the warm-up shows at once too, like the tooltips. A press closes it, and the next one
-//! waits again. Pure: the bridge passes the time and runs one timer for the [`Step::wake`] it is told.
+//! When the job card shows (Q-P12h): after the tooltip delay while the pointer rests on a row, always, like the
+//! tooltips (user 2026-12-09: no warm-up that shows the next one at once). Moving to another row closes the open card
+//! and that row's card waits for the delay; a short grace keeps the card open while the pointer comes back to its own
+//! row. A press closes it. Pure: the bridge passes the time and runs one timer for the [`Step::wake`] it is told.
 
 use std::time::{Duration, Instant};
 
 use rustcut_core::job::JobId;
 
-/// Between leaving one row and entering the next, the card stays.
+/// After leaving the shown row (into a gap between rows), the card stays this long.
 pub const GRACE: Duration = Duration::from_millis(120);
-/// After the card closed, another row shows at once within this time (`TooltipSettings.warm-up`).
-pub const WARM: Duration = Duration::from_millis(700);
 
 #[derive(Debug, Default)]
 pub struct Hover {
@@ -22,7 +20,6 @@ pub struct Hover {
     since: Option<Instant>,
     /// When the pointer left the shown row (the grace runs from there).
     left: Option<Instant>,
-    warm_until: Option<Instant>,
 }
 
 /// What the bridge does next: show or hide the card when `changed`, and call [`Hover::due`] after `wake`.
@@ -42,11 +39,15 @@ impl Hover {
         self.pointer = Some(id);
         self.since = Some(now);
         self.left = None;
-        let warm = self.warm_until.is_some_and(|until| now < until);
-        if self.shown.is_some() || warm || delay.is_zero() {
+        if self.shown == Some(id) {
+            // Back on the shown row within the grace.
+            return self.step(false, None);
+        }
+        if delay.is_zero() {
             return self.show(id);
         }
-        self.step(false, Some(delay))
+        let changed = self.shown.take().is_some();
+        self.step(changed, Some(delay))
     }
 
     pub fn leave(&mut self, id: JobId, now: Instant) -> Step {
@@ -90,7 +91,6 @@ impl Hover {
                 }
                 self.shown = None;
                 self.left = None;
-                self.warm_until = Some(now + WARM);
                 self.step(true, None)
             }
             _ => self.step(false, None),
@@ -114,7 +114,6 @@ impl Hover {
     fn show(&mut self, id: JobId) -> Step {
         let changed = self.shown != Some(id);
         self.shown = Some(id);
-        self.warm_until = None;
         self.step(changed, None)
     }
 
@@ -138,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn the_card_waits_for_the_delay_then_moves_on_at_once() {
+    fn every_card_waits_for_the_delay() {
         let t = Instant::now();
         let mut h = Hover::default();
         let s = h.enter(JobId(1), t, DELAY);
@@ -150,18 +149,26 @@ mod tests {
         );
         let s = h.due(ms(t, 600), DELAY);
         assert_eq!((s.shown, s.changed), (Some(JobId(1)), true));
-        // To the next row: leave, then enter within the grace; the card switches at once.
+        // To the next row: the open card closes and the next one waits for the delay.
         assert_eq!(h.leave(JobId(1), ms(t, 900)).wake, Some(GRACE));
         let s = h.enter(JobId(2), ms(t, 905), DELAY);
-        assert_eq!((s.shown, s.changed), (Some(JobId(2)), true));
-        assert!(
-            !h.due(ms(t, 1_020), DELAY).changed,
-            "the grace timer finds a row under the pointer"
+        assert_eq!((s.shown, s.changed, s.wake), (None, true, Some(DELAY)));
+        let s = h.due(ms(t, 1_020), DELAY);
+        assert_eq!(
+            (s.shown, s.changed),
+            (None, false),
+            "the grace timer finds a row still waiting"
         );
+        let s = h.due(ms(t, 1_505), DELAY);
+        assert_eq!((s.shown, s.changed), (Some(JobId(2)), true));
+        // Back on the shown row within the grace: it stays.
+        h.leave(JobId(2), ms(t, 1_600));
+        let s = h.enter(JobId(2), ms(t, 1_650), DELAY);
+        assert_eq!((s.shown, s.changed), (Some(JobId(2)), false));
     }
 
     #[test]
-    fn leaving_closes_after_the_grace_and_stays_warm() {
+    fn leaving_closes_after_the_grace_and_the_next_waits() {
         let t = Instant::now();
         let mut h = Hover::default();
         h.enter(JobId(1), t, DELAY);
@@ -170,11 +177,11 @@ mod tests {
         let s = h.due(ms(t, 820), DELAY);
         assert_eq!((s.shown, s.changed), (None, true));
         let s = h.enter(JobId(3), ms(t, 1_000), DELAY);
-        assert_eq!(s.shown, Some(JobId(3)), "warm: at once");
-        h.leave(JobId(3), ms(t, 1_100));
-        h.due(ms(t, 1_300), DELAY);
-        let s = h.enter(JobId(4), ms(t, 2_100), DELAY);
-        assert_eq!((s.shown, s.wake), (None, Some(DELAY)), "cold again after the warm-up");
+        assert_eq!(
+            (s.shown, s.wake),
+            (None, Some(DELAY)),
+            "right after a card closed: the delay again"
+        );
     }
 
     #[test]

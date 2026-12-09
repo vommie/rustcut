@@ -12,9 +12,9 @@ import { IconId } from "icons.slint";
 
 export global TooltipSettings {
     in-out property <bool> enabled: true;
+    // Every tooltip waits for it, also right after another one closed (user 2026-12-09: no warm-up that shows the next
+    // one at once; RustMule ADR-249).
     in-out property <duration> delay: 600ms;
-    // After a tooltip closed, the next one within this time shows at once (moving along a row of buttons, Q-H4).
-    out property <duration> warm-up: 700ms;
     out property <color> background: Theme.background.with-alpha(0.957);
     out property <color> border: Theme.surface-selected.with-alpha(0.8);
     out property <color> text: Theme.text;
@@ -97,8 +97,6 @@ export global GlobalTooltip {
     in-out property <TipRect> anchor;
     // Counts the shows: a host knows whether the bubble is still its own.
     in-out property <int> serial;
-    // A tooltip closed a moment ago: the next one skips the delay (the layer cools it down).
-    in-out property <bool> warm;
     // The previous bubble was still fading out: the new one glides from its place.
     in-out property <bool> recent;
     in-out property <bool> glide;
@@ -109,7 +107,6 @@ export global GlobalTooltip {
         root.anchor = anchor;
         root.serial += 1;
         root.is-visible = true;
-        root.warm = true;
         return root.serial;
     }
 
@@ -127,20 +124,19 @@ export global GlobalTooltip {
         }
     }
 
-    /// The pointer left: the next tooltip close by shows at once.
+    /// The pointer left.
     public function hide() {
         root.is-visible = false;
     }
 
-    /// A press or a closed dialog: the next tooltip waits for the delay again.
+    /// A press or a closed dialog (the same as `hide()` since every tooltip waits for the delay).
     public function hide-cold() {
         root.is-visible = false;
-        root.warm = false;
     }
 }
 
-/// Embedded in an element: shows its tip next to the element after the hover delay (at once while another tooltip
-/// just closed). The element's touch area calls `enter()`/`leave()` (or RustView's names) and `press()` on a press.
+/// Embedded in an element: shows its tip next to the element after the hover delay, always (also right after another
+/// tooltip closed). The element's touch area calls `enter()`/`leave()` (or RustView's names) and `press()` on a press.
 export component TooltipHost inherits Rectangle {
     in property <string> text;
     in property <string> shortcut;
@@ -151,6 +147,11 @@ export component TooltipHost inherits Rectangle {
     in property <bool> forced;
     in property <bool> beside;
     in property <duration> delay: TooltipSettings.delay;
+    // The pointer's x relative to the host (≥ 0; list rows bind it to their touch area's `mouse-x`): the bubble stands
+    // where the pointer is when it shows, instead of at the middle (user 2026-12-09: "an der Mausposition"). Read only
+    // then, so a pointer moving over a shown bubble's element does not drag it.
+    in property <length> pointer-x: -1px;
+    property <length> placed-x: -1px;
 
     property <bool> is-hovered;
     property <int> shown-serial: -1;
@@ -177,6 +178,14 @@ export component TooltipHost inherits Rectangle {
     height: 100%;
 
     function rect() -> TipRect {
+        if root.placed-x >= 0px {
+            return {
+                x: root.absolute-position.x + Math.min(root.placed-x, root.width),
+                y: root.absolute-position.y,
+                width: 0px,
+                height: root.height,
+            };
+        }
         return {
             x: root.absolute-position.x,
             y: root.absolute-position.y,
@@ -199,6 +208,7 @@ export component TooltipHost inherits Rectangle {
     /// Shows the tip now (a short click on a held button explains it).
     public function reveal() {
         if root.wanted {
+            root.placed-x = root.pointer-x;
             root.shown-serial = GlobalTooltip.show(root.tip, root.rect());
         }
     }
@@ -208,9 +218,9 @@ export component TooltipHost inherits Rectangle {
         if !root.wanted {
             return;
         }
-        if GlobalTooltip.warm {
-            timer.running = false;
-            root.reveal();
+        // `restart()` only restarts a running timer.
+        if timer.running {
+            timer.restart();
         } else {
             timer.start();
         }
@@ -272,6 +282,8 @@ export component TooltipArea inherits Rectangle {
     in property <string> note;
     in property <bool> forced;
     in property <duration> delay: TooltipSettings.delay;
+    // The bubble stands at the pointer's x when it shows (list rows), not at the middle of the area.
+    in property <bool> at-pointer;
     out property <bool> has-hover: touch.has-hover;
 
     host := TooltipHost {
@@ -282,6 +294,7 @@ export component TooltipArea inherits Rectangle {
         note: root.note;
         forced: root.forced;
         delay: root.delay;
+        pointer-x: root.at-pointer ? touch.mouse-x : -1px;
     }
 
     touch := TouchArea {

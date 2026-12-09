@@ -26,6 +26,8 @@ component LogLine inherits Rectangle {
         x: root.shown-x;
         width: root.shown-width;
         text: root.line.text;
+        // The touch area is wider than the row and so centered on it: its own x counts.
+        pointer-x: Math.max(0px, line-touch.x + line-touch.mouse-x - root.shown-x);
     }
 
     Text {
@@ -40,7 +42,7 @@ component LogLine inherits Rectangle {
         overflow: clip;
     }
 
-    TouchArea {
+    line-touch := TouchArea {
         width: root.content-width;
 
         changed has-hover => {

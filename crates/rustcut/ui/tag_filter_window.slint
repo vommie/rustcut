@@ -58,6 +58,7 @@ component FilterRow inherits Rectangle {
         text: root.item.check == 1 ? "Hidden with everything below it: a click shows it again"
             : root.item.check == 2 ? "Some tags below differ: a click makes the whole branch follow this tag"
             : "Shown: a click hides it with everything below it";
+        pointer-x: touch.mouse-x;
     }
 
     touch := TouchArea {
